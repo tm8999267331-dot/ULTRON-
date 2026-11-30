@@ -282,11 +282,11 @@ public class MainActivity extends Activity {
         }
 
         // Do not interpret ordinary conversation as an app name.
-        boolean launchRequest = s.startsWith("open ") || s.startsWith("launch ")
-            || s.startsWith("start ") || s.startsWith("khol") || s.startsWith("kholo")
-            || s.startsWith("ओपन") || s.startsWith("खोल") || s.startsWith("चालू करो")
-            || s.contains(" kholo") || s.contains(" khol") || s.contains(" खोल")
-            || s.contains(" ओपन") || s.contains("chalu karo");
+        // The app name may come BEFORE or AFTER the launch verb:
+        // "Chrome kholo", "क्रोम खोलो", "open Chrome", or "खोलो क्रोम".
+        // Detect the action word anywhere in the command, not only at its beginning.
+        boolean launchRequest = hasAny(s,
+            "open", "launch", "start", "khol", "खोल", "ओपन", "chalu karo", "चालू करो");
         if (!launchRequest) return false;
 
         String requested = cleanCommand(s);
