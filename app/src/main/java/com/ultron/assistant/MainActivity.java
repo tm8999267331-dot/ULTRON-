@@ -88,7 +88,16 @@ public class MainActivity extends Activity {
         String s = q.toLowerCase(Locale.ROOT).trim();
         String[] remove = {"please","open","launch","start","khol do","khol","kholo"," खोलो"," खोल"," खोल दे","chalu karo","chalu kar","app","application","please "};
         for (String word : remove) s = s.replace(word, " ");
-        return s.replaceAll("[^\\p{L}\\p{N}]+", " ").trim().replaceAll("\\s+", " ");
+        s = s.replaceAll("[^\\p{L}\\p{N}]+", " ").trim().replaceAll("\\s+", " ");
+        // Common Hindi speech-recognition spellings mapped to launcher labels.
+        if (s.equals("व्हाट्सएप") || s.equals("व्हाट्स ऐप")) s = "whatsapp";
+        else if (s.equals("यूट्यूब")) s = "youtube";
+        else if (s.equals("इंस्टाग्राम")) s = "instagram";
+        else if (s.equals("फेसबुक")) s = "facebook";
+        else if (s.equals("क्रोम")) s = "chrome";
+        else if (s.equals("गूगल मैप्स") || s.equals("मैप")) s = "maps";
+        else if (s.equals("टेलीग्राम")) s = "telegram";
+        return s;
     }
 
     private boolean launchInstalledApp(String requestedName) {
