@@ -41,38 +41,102 @@ public class MainActivity extends Activity {
         addMessage("ULTRON ready, Boss! Main apps khol sakta hoon aur basic phone commands samajh sakta hoon. AI chat ke liye abhi API key chahiye.", false);
     }
 
+    private int dp(float v) { return (int)(v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    private android.graphics.drawable.GradientDrawable shape(int color, int strokeColor, int strokeWidth, int radius) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(color); d.setCornerRadius(dp(radius));
+        if (strokeWidth > 0) d.setStroke(dp(strokeWidth), strokeColor);
+        return d;
+    }
+
     private TextView text(String s, int size) {
         TextView v = new TextView(this);
-        v.setText(s); v.setTextSize(size); v.setTextColor(0xffeaf2ff);
-        v.setPadding(14, 10, 14, 10); return v;
+        v.setText(s); v.setTextSize(size); v.setTextColor(0xffeaf6ff);
+        v.setPadding(dp(14), dp(10), dp(14), dp(10));
+        return v;
+    }
+
+    private Button styledButton(String label, boolean primary) {
+        Button b = new Button(this);
+        b.setText(label); b.setTextSize(12); b.setAllCaps(false);
+        b.setTextColor(primary ? 0xff03111d : 0xff7be6ff);
+        b.setBackground(shape(primary ? 0xff51dfff : 0xff10283a, 0xff32bfe9, 1, 24));
+        b.setPadding(dp(14), dp(5), dp(14), dp(5));
+        return b;
     }
 
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
-        root.setOrientation(1); root.setPadding(16,18,16,12); root.setBackgroundColor(0xff07111f);
-        TextView head = text("ULTRON  //  ASSISTANT",22);
-        head.setGravity(Gravity.CENTER); head.setTextColor(0xff56d9ff); root.addView(head);
-        TextView sub = text("Hindi • English • Voice • Phone actions",13);
-        sub.setGravity(Gravity.CENTER); root.addView(sub);
-        Button settings = new Button(this); settings.setText("⚙ AI SETTINGS"); root.addView(settings);
+        root.setOrientation(1); root.setPadding(dp(18),dp(18),dp(18),dp(12));
+        root.setBackgroundColor(0xff050d18);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout brand = new LinearLayout(this); brand.setOrientation(1);
+        TextView title = text("U L T R O N",23); title.setTextColor(0xff63e5ff); title.setTypeface(null,1);
+        TextView sub = text("PERSONAL AI SYSTEM  •  V1.0",9); sub.setTextColor(0xff7295ad);
+        brand.addView(title); brand.addView(sub);
+        header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+        Button settings = styledButton("⚙  SETTINGS",false); header.addView(settings);
         settings.setOnClickListener(v -> showSettings());
+        root.addView(header);
+
+        TextView line = text("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",9);
+        line.setTextColor(0xff17445a); line.setGravity(Gravity.CENTER); root.addView(line);
+
+        LinearLayout status = new LinearLayout(this); status.setGravity(Gravity.CENTER);
+        TextView online = text("● SYSTEM READY",10); online.setTextColor(0xff5de7c2);
+        TextView mode = text("  •  VOICE ENABLED",10); mode.setTextColor(0xff7babc4);
+        status.addView(online); status.addView(mode); root.addView(status);
+
+        LinearLayout reactorArea = new LinearLayout(this);
+        reactorArea.setOrientation(1); reactorArea.setGravity(Gravity.CENTER);
+        reactorArea.setPadding(0,dp(10),0,dp(10));
+        TextView reactor = text("U",42); reactor.setGravity(Gravity.CENTER);
+        reactor.setTextColor(0xff8cf0ff); reactor.setTypeface(null,1);
+        reactor.setBackground(shape(0xff0c2638,0xff49dfff,3,100));
+        reactor.setElevation(dp(8));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(dp(94),dp(94));
+        rp.setMargins(0,dp(3),0,dp(5)); reactorArea.addView(reactor,rp);
+        TextView listenLabel = text("TAP THE CORE TO SPEAK",10);
+        listenLabel.setTextColor(0xff6fb5ce); reactorArea.addView(listenLabel);
+        root.addView(reactorArea);
+
         ScrollView scroll = new ScrollView(this);
-        messages = new LinearLayout(this); messages.setOrientation(1); scroll.addView(messages);
+        scroll.setFillViewport(false);
+        messages = new LinearLayout(this); messages.setOrientation(1);
+        messages.setPadding(dp(2),dp(4),dp(2),dp(8)); scroll.addView(messages);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout bar = new LinearLayout(this); bar.setOrientation(0);
-        input = new EditText(this); input.setSingleLine(true); input.setHint("Boss, type here...");
-        input.setTextColor(-1); input.setHintTextColor(0xff91a4bd);
-        bar.addView(input,new LinearLayout.LayoutParams(0,-2,1));
-        Button mic = new Button(this); mic.setText("🎙"); bar.addView(mic); mic.setOnClickListener(v -> listen());
-        Button send = new Button(this); send.setText("SEND"); bar.addView(send); send.setOnClickListener(v -> send());
-        root.addView(bar); setContentView(root);
+
+        LinearLayout composer = new LinearLayout(this);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setPadding(dp(7),dp(5),dp(5),dp(5));
+        composer.setBackground(shape(0xff0c1c2b,0xff1b526b,1,28));
+        input = new EditText(this); input.setSingleLine(true);
+        input.setTextColor(0xffeffaff); input.setHintTextColor(0xff66869b);
+        input.setHint("Message ULTRON...");
+        input.setTextSize(14); input.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        composer.addView(input,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button mic = styledButton("🎙",false); composer.addView(mic);
+        mic.setOnClickListener(v -> listen());
+        Button send = styledButton("➤",true); composer.addView(send);
+        send.setOnClickListener(v -> send());
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1,-2);
+        cp.setMargins(0,dp(8),0,0); root.addView(composer,cp);
+        setContentView(root);
+        reactor.setOnClickListener(v -> listen());
     }
 
     private void addMessage(String s, boolean user) {
-        TextView v = text((user ? "YOU  ›  " : "ULTRON  ›  ") + s,16);
-        v.setBackgroundColor(user ? 0xff183653 : 0xff11283b);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1,-2);
-        p.setMargins(0,8,0,8); messages.addView(v,p);
+        TextView v = text((user ? "YOU  /  " : "ULTRON  /  ") + s,14);
+        v.setTextColor(user ? 0xffd8f6ff : 0xffe8f5ff);
+        v.setBackground(shape(user ? 0xff12334b : 0xff0d2030,
+                user ? 0xff237a9b : 0xff17445a, 1, 18));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                user ? (int)(getResources().getDisplayMetrics().widthPixels * .84f) : -1,-2);
+        p.gravity = user ? Gravity.RIGHT : Gravity.LEFT;
+        p.setMargins(0,dp(5),0,dp(5)); messages.addView(v,p);
     }
 
     private void speak(String s) {
