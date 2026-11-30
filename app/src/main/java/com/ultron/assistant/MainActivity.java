@@ -86,11 +86,14 @@ public class MainActivity extends Activity {
 
     private String cleanCommand(String q) {
         String s = q.toLowerCase(Locale.ROOT).trim();
-        String[] remove = {"please","open","launch","start","khol do","khol","kholo"," खोलो"," खोल"," खोल दे","chalu karo","chalu kar","app","application","please "};
+        String[] remove = {"please","open","launch","start","khol do","khol","kholo"," खोलो"," खोल"," खोल दे","chalu karo","chalu kar","app","application","please ","ओपन करो","ओपन","खोल दो","खोलो","खोल","करो"};
         for (String word : remove) s = s.replace(word, " ");
         s = s.replaceAll("[^\\p{L}\\p{N}]+", " ").trim().replaceAll("\\s+", " ");
+        // Hindi speech recognition may split or miss characters in WhatsApp.
+        String compactHindi = s.replace(" ", "");
+        if (compactHindi.contains("व्हाट्सएप") || compactHindi.contains("व्हाट्सऐप") || compactHindi.contains("वहटसएप") || compactHindi.contains("वाट्सएप") || compactHindi.contains("व्हाटसएप")) s = "whatsapp";
         // Common Hindi speech-recognition spellings mapped to launcher labels.
-        if (s.equals("व्हाट्सएप") || s.equals("व्हाट्स ऐप")) s = "whatsapp";
+        else if (s.equals("व्हाट्सएप") || s.equals("व्हाट्स ऐप")) s = "whatsapp";
         else if (s.equals("यूट्यूब")) s = "youtube";
         else if (s.equals("इंस्टाग्राम")) s = "instagram";
         else if (s.equals("फेसबुक")) s = "facebook";
