@@ -169,7 +169,7 @@ public class MainActivity extends Activity {
         if (hasAny(compact, "यूट्यूब", "युट्यूब", "युटुब", "यूटुब", "यूटूब")) return "youtube";
         if (hasAny(compact, "इंस्टाग्राम", "इंस्टाग्रैम")) return "instagram";
         if (hasAny(compact, "फेसबुक")) return "facebook";
-        if (hasAny(compact, "क्रोम", "गूगलक्रोम")) return "chrome";
+        if (hasAny(compact, "क्रोम", "गूगलक्रोम", "करोम", "करम", "कुरोम", "क्रोम")) return "chrome";
         if (hasAny(compact, "गूगलमैप्स", "गूगलमैप", "मैप", "नक्शा")) return "maps";
         if (hasAny(compact, "टेलीग्राम")) return "telegram";
         if (hasAny(compact, "जीमेल", "गूगलमेल")) return "gmail";
