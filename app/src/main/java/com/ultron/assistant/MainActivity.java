@@ -84,32 +84,62 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    private void launchApp(String packageName, String appName) {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(packageName);
-        if (launch == null) {
-            String msg = appName + " app phone mein nahi mila.";
-            addMessage(msg,false); speak(msg); return;
-        }
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(launch);
-        String msg = appName + " khol raha hoon, Boss.";
-        addMessage(msg,false); speak(msg);
+    private String cleanCommand(String q) {
+        String s = q.toLowerCase(Locale.ROOT).trim();
+        String[] remove = {"please","open","launch","start","khol do","khol","kholo"," खोलो"," खोल"," खोल दे","chalu karo","chalu kar","app","application","please "};
+        for (String word : remove) s = s.replace(word, " ");
+        return s.replaceAll("[^\\p{L}\\p{N}]+", " ").trim().replaceAll("\\s+", " ");
     }
 
-    // Basic offline Android actions: these do not require an AI API key.
+    private boolean launchInstalledApp(String requestedName) {
+        Intent query = new Intent(Intent.ACTION_MAIN);
+        query.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<android.content.pm.ResolveInfo> apps =
+            getPackageManager().queryIntentActivities(query, 0);
+        String wanted = cleanCommand(requestedName);
+        android.content.pm.ResolveInfo best = null;
+        int bestScore = 0;
+
+        for (android.content.pm.ResolveInfo info : apps) {
+            if (info.activityInfo == null) continue;
+            String pkg = info.activityInfo.packageName;
+            if (pkg.equals(getPackageName())) continue;
+            String label = info.loadLabel(getPackageManager()).toString();
+            String normalizedLabel = cleanCommand(label);
+            String normalizedPackage = cleanCommand(pkg.replace('.', ' '));
+            int score = 0;
+            if (normalizedLabel.equals(wanted)) score = 100;
+            else if (normalizedLabel.startsWith(wanted) || wanted.startsWith(normalizedLabel)) score = 80;
+            else if (normalizedLabel.contains(wanted) || wanted.contains(normalizedLabel)) score = 60;
+            else if (normalizedPackage.contains(wanted)) score = 40;
+
+            // Prefer the regular WhatsApp app when the user simply says "WhatsApp".
+            if (wanted.equals("whatsapp") && pkg.equals("com.whatsapp")) score += 10;
+            if (score > bestScore) { bestScore = score; best = info; }
+        }
+
+        if (best != null && bestScore >= 40) {
+            Intent launch = new Intent(Intent.ACTION_MAIN);
+            launch.addCategory(Intent.CATEGORY_LAUNCHER);
+            launch.setClassName(best.activityInfo.packageName, best.activityInfo.name);
+            try {
+                startActivity(launch);
+                String label = best.loadLabel(getPackageManager()).toString();
+                String msg = label + " khol raha hoon, Boss.";
+                addMessage(msg,false); speak(msg);
+                return true;
+            } catch (Exception e) { }
+        }
+        return false;
+    }
+
+    // Universal offline app launcher: searches apps visible in the Android launcher.
     private boolean handlePhoneCommand(String q) {
         String s = q.toLowerCase(Locale.ROOT).trim();
-        if (hasAny(s,"youtube kholo","open youtube","youtube khol","यूट्यूब खोल")) {
-            launchApp("com.google.android.youtube","YouTube"); return true;
-        }
-        if (hasAny(s,"whatsapp kholo","open whatsapp","whatsapp khol","व्हाट्सएप खोल")) {
-            launchApp("com.whatsapp","WhatsApp"); return true;
-        }
-        if (hasAny(s,"chrome kholo","open chrome","browser kholo","ब्राउज़र खोल")) {
-            launchApp("com.android.chrome","Chrome"); return true;
-        }
-        if (hasAny(s,"maps kholo","open maps","google maps kholo","मैप खोल")) {
-            launchApp("com.google.android.apps.maps","Google Maps"); return true;
+
+        if (hasAny(s,"time kya hai","what time is it","current time","kitne baje")) {
+            String msg = "Abhi time " + new java.text.SimpleDateFormat("hh:mm a",Locale.getDefault()).format(new Date()) + " hai.";
+            addMessage(msg,false); speak(msg); return true;
         }
         if (hasAny(s,"camera kholo","open camera","कैमरा खोल")) {
             try { startActivity(new Intent(MediaStore.ACTION_IMAGE_CAPTURE)); }
@@ -123,10 +153,9 @@ public class MainActivity extends Activity {
             startActivity(new Intent(Intent.ACTION_DIAL)); return true;
         }
         if (s.startsWith("call ") || s.startsWith("dial ") || s.startsWith("number ")) {
-            String number = q.replaceAll("[^0-9+]","");
+            String number = q.replaceAll("[^0-9+]", "");
             if (number.length() >= 8) {
-                Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number));
-                startActivity(dial);
+                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number)));
                 String msg = "Number dialer mein ready hai. Call karne se pehle check kar lena, Boss.";
                 addMessage(msg,false); speak(msg);
             } else {
@@ -135,11 +164,22 @@ public class MainActivity extends Activity {
             }
             return true;
         }
-        if (hasAny(s,"time kya hai","what time is it","current time")) {
-            String msg = "Abhi time " + new java.text.SimpleDateFormat("hh:mm a",Locale.getDefault()).format(new Date()) + " hai.";
-            addMessage(msg,false); speak(msg); return true;
+
+        String requested = cleanCommand(s);
+        if (requested.isEmpty()) return false;
+        if (launchInstalledApp(requested)) return true;
+
+        // Common alternate names for apps whose launcher label differs from spoken name.
+        if (requested.equals("maps") || requested.equals("google map")) {
+            if (launchInstalledApp("Google Maps")) return true;
         }
-        return false;
+        if (requested.equals("browser")) {
+            if (launchInstalledApp("Chrome")) return true;
+        }
+
+        String msg = requested + " naam ka app installed apps mein nahi mila, Boss.";
+        addMessage(msg,false); speak(msg);
+        return true;
     }
 
     private void listen() {
