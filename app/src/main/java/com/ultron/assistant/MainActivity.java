@@ -208,13 +208,14 @@ public class MainActivity extends Activity {
         String wanted = cleanCommand(requestedName);
         String wantedCompact = wanted.replaceAll("\\s+", "");
         String wantedSound = phoneticKey(wantedCompact);
-        if (wantedSound.isEmpty()) return false;
+        if (wantedCompact.isEmpty()) return false;
 
         PackageManager pm = getPackageManager();
         List<android.content.pm.ApplicationInfo> installed =
                 pm.getInstalledApplications(PackageManager.MATCH_ALL);
         android.content.pm.ApplicationInfo best = null;
         int bestScore = 0;
+        int secondScore = 0;
 
         for (android.content.pm.ApplicationInfo app : installed) {
             if (app.packageName.equals(getPackageName())) continue;
@@ -224,47 +225,46 @@ public class MainActivity extends Activity {
             String label = pm.getApplicationLabel(app).toString();
             String labelNorm = cleanCommand(label);
             String packageNorm = cleanCommand(app.packageName.replace('.', ' '));
+            String labelCompact = labelNorm.replaceAll("\\s+", "");
+            String packageCompact = packageNorm.replaceAll("\\s+", "");
             int score = 0;
 
-            if (labelNorm.replaceAll("\\s+", "").equals(wantedCompact)) score = 140;
-            if (packageNorm.replaceAll("\\s+", "").equals(wantedCompact)) score = Math.max(score, 130);
-            if (!wantedCompact.isEmpty() && labelNorm.replaceAll("\\s+", "").contains(wantedCompact))
-                score = Math.max(score, 105);
-            if (!wantedCompact.isEmpty() && packageNorm.replaceAll("\\s+", "").contains(wantedCompact))
-                score = Math.max(score, 95);
+            // Exact app label/package matches are safest and always take priority.
+            if (labelCompact.equals(wantedCompact)) score = 150;
+            else if (packageCompact.equals(wantedCompact)) score = 140;
 
-            // Compare each spoken word/syllable against each part of every installed app name.
-            // This handles Hindi speech output such as "क र म" for "Chrome", without
-            // maintaining a separate hard-coded alias for every app on the phone.
-            ArrayList<String> candidates = new ArrayList<>();
-            candidates.add(label);
-            candidates.add(app.packageName.replace('.', ' '));
-            for (String token : (label + " " + app.packageName.replace('.', ' ')).split("[^\\p{L}\\p{N}]+")) {
-                if (token.length() >= 2) candidates.add(token);
+            // Phonetic fallback compares the COMPLETE requested name with the COMPLETE
+            // app label only. Never match one short syllable against an unrelated app token.
+            String labelSound = phoneticKey(label);
+            String packageSound = phoneticKey(app.packageName.replace('.', ' '));
+            if (score == 0 && !wantedSound.isEmpty()) {
+                if (labelSound.equals(wantedSound) || packageSound.equals(wantedSound)) {
+                    score = 120;
+                } else {
+                    int labelDistance = editDistance(wantedSound, labelSound);
+                    int packageDistance = editDistance(wantedSound, packageSound);
+                    int distance = Math.min(labelDistance, packageDistance);
+                    int maxLength = Math.max(wantedSound.length(),
+                            Math.min(labelSound.length(), packageSound.length()));
+                    // Allow only a tiny transcription variation for a full app name.
+                    if (wantedSound.length() >= 4 && distance == 1
+                            && Math.abs(wantedSound.length() - Math.min(labelSound.length(), packageSound.length())) <= 1) {
+                        score = 85;
+                    }
+                }
             }
 
-            int bestDistance = Integer.MAX_VALUE;
-            for (String candidate : candidates) {
-                String candidateSound = phoneticKey(candidate);
-                if (candidateSound.isEmpty()) continue;
-                int distance = editDistance(wantedSound, candidateSound);
-                bestDistance = Math.min(bestDistance, distance);
-
-                if (candidateSound.equals(wantedSound)) score = Math.max(score, 125);
-                else if (wantedSound.length() >= 3 && distance <= 1) score = Math.max(score, 112);
-                else if (wantedSound.length() >= 4 && distance <= 2) score = Math.max(score, 88);
-                else if (wantedSound.length() >= 5 && distance <= 3) score = Math.max(score, 68);
-            }
-
-            // Prefer exact label/package matches; fuzzy matching is only accepted when
-            // the spoken name has enough phonetic information to avoid random launches.
             if (score > bestScore) {
+                secondScore = bestScore;
                 bestScore = score;
                 best = app;
+            } else if (score > secondScore) {
+                secondScore = score;
             }
         }
 
-        if (best != null && bestScore >= 68) {
+        // If there is no confident match, do not launch a random unrelated app.
+        if (best != null && bestScore >= 85 && (bestScore >= 120 || bestScore - secondScore >= 15)) {
             try {
                 Intent launch = pm.getLaunchIntentForPackage(best.packageName);
                 if (launch == null) return false;
