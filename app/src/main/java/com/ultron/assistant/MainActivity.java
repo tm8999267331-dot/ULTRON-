@@ -157,9 +157,10 @@ public class MainActivity extends Activity {
         // Hindi speech recognition may split or miss characters in WhatsApp.
         String compactHindi = s.replace(" ", "");
         if (compactHindi.contains("व्हाट्सएप") || compactHindi.contains("व्हाट्सऐप") || compactHindi.contains("वहटसएप") || compactHindi.contains("वाट्सएप") || compactHindi.contains("व्हाटसएप")) s = "whatsapp";
+        // YouTube is commonly transcribed in several short Hindi spellings.
+        else if (compactHindi.contains("यूट्यूब") || compactHindi.contains("युट्यूब") || compactHindi.contains("युटुब") || compactHindi.contains("यूटुब") || compactHindi.contains("यूटूब")) s = "youtube";
         // Common Hindi speech-recognition spellings mapped to launcher labels.
         else if (s.equals("व्हाट्सएप") || s.equals("व्हाट्स ऐप")) s = "whatsapp";
-        else if (s.equals("यूट्यूब")) s = "youtube";
         else if (s.equals("इंस्टाग्राम")) s = "instagram";
         else if (s.equals("फेसबुक")) s = "facebook";
         else if (s.equals("क्रोम")) s = "chrome";
