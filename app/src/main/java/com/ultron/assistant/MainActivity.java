@@ -233,16 +233,23 @@ public class MainActivity extends Activity {
         }
 
         if (best != null && bestScore >= 40) {
-            Intent launch = new Intent(Intent.ACTION_MAIN);
-            launch.addCategory(Intent.CATEGORY_LAUNCHER);
-            launch.setClassName(best.activityInfo.packageName, best.activityInfo.name);
             try {
+                // Ask Android for the package's real launcher entry point first.
+                Intent launch = getPackageManager().getLaunchIntentForPackage(best.activityInfo.packageName);
+                if (launch == null) {
+                    launch = new Intent(Intent.ACTION_MAIN);
+                    launch.addCategory(Intent.CATEGORY_LAUNCHER);
+                    launch.setClassName(best.activityInfo.packageName, best.activityInfo.name);
+                }
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(launch);
                 String label = best.loadLabel(getPackageManager()).toString();
-                String msg = label + " khol raha hoon, Boss.";
+                String msg = label + " open ho gaya, Boss.";
                 addMessage(msg,false); speak(msg);
                 return true;
-            } catch (Exception e) { }
+            } catch (Exception e) {
+                return false;
+            }
         }
         return false;
     }
@@ -278,6 +285,14 @@ public class MainActivity extends Activity {
             }
             return true;
         }
+
+        // Do not interpret ordinary conversation as an app name.
+        boolean launchRequest = s.startsWith("open ") || s.startsWith("launch ")
+            || s.startsWith("start ") || s.startsWith("khol") || s.startsWith("kholo")
+            || s.startsWith("ओपन") || s.startsWith("खोल") || s.startsWith("चालू करो")
+            || s.contains(" kholo") || s.contains(" khol") || s.contains(" खोल")
+            || s.contains(" ओपन") || s.contains("chalu karo");
+        if (!launchRequest) return false;
 
         String requested = cleanCommand(s);
         if (requested.isEmpty()) return false;
