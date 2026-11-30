@@ -195,67 +195,56 @@ public class MainActivity extends Activity {
     }
 
     private boolean launchInstalledApp(String requestedName) {
-        Intent query = new Intent(Intent.ACTION_MAIN);
-        query.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<android.content.pm.ResolveInfo> apps =
-            getPackageManager().queryIntentActivities(query, 0);
         String wanted = cleanCommand(requestedName);
-        android.content.pm.ResolveInfo best = null;
+        String wantedSound = phoneticKey(wanted);
+        PackageManager pm = getPackageManager();
+        List<android.content.pm.ApplicationInfo> installed = pm.getInstalledApplications(PackageManager.MATCH_ALL);
+        android.content.pm.ApplicationInfo best = null;
         int bestScore = 0;
 
-        for (android.content.pm.ResolveInfo info : apps) {
-            if (info.activityInfo == null) continue;
-            String pkg = info.activityInfo.packageName;
-            if (pkg.equals(getPackageName())) continue;
-            String label = info.loadLabel(getPackageManager()).toString();
-            String normalizedLabel = cleanCommand(label);
-            String normalizedPackage = cleanCommand(pkg.replace('.', ' '));
-            int score = 0;
-            if (normalizedLabel.equals(wanted)) score = 100;
-            else if (normalizedLabel.startsWith(wanted) || wanted.startsWith(normalizedLabel)) score = 80;
-            else if (normalizedLabel.contains(wanted) || wanted.contains(normalizedLabel)) score = 60;
-            else if (normalizedPackage.contains(wanted)) score = 40;
-
-            // Fuzzy phonetic match handles Hindi ASR spellings such as "इसट गरम" for Instagram.
-            String wantedSound = phoneticKey(wanted);
+        for (android.content.pm.ApplicationInfo app : installed) {
+            if (app.packageName.equals(getPackageName())) continue;
+            Intent launch = pm.getLaunchIntentForPackage(app.packageName);
+            if (launch == null) continue; // Only apps with a real launcher entry can be opened.
+            String label = pm.getApplicationLabel(app).toString();
+            String labelNorm = cleanCommand(label);
+            String packageNorm = cleanCommand(app.packageName.replace('.', ' '));
             String labelSound = phoneticKey(label);
-            String packageSound = phoneticKey(pkg.replace('.', ' '));
-            // Match the spoken name phonetically against every installed app label/package.
-            // This is language-agnostic: Hindi, English and common ASR spelling variations
-            // are transliterated to sound keys, so apps do not need one hard-coded alias each.
+            String packageSound = phoneticKey(app.packageName.replace('.', ' '));
+            int score = 0;
+
+            if (labelNorm.equals(wanted)) score = 120;
+            else if (labelNorm.endsWith(" " + wanted) || labelNorm.startsWith(wanted + " ")) score = 105;
+            else if (labelNorm.contains(wanted) || wanted.contains(labelNorm)) score = 85;
+            if (packageNorm.equals(wanted) || packageNorm.endsWith(" " + wanted)) score = Math.max(score, 100);
+            else if (packageNorm.contains(wanted)) score = Math.max(score, 75);
+
             if (wantedSound.length() >= 2) {
-                int labelDistance = editDistance(wantedSound, labelSound);
-                int packageDistance = editDistance(wantedSound, packageSound);
-                if (labelDistance == 0) score = Math.max(score, 90);
-                else if (labelDistance <= 1 && wantedSound.length() >= 3) score = Math.max(score, 75);
-                else if (labelDistance <= 2 && wantedSound.length() >= 6) score = Math.max(score, 55);
-                if (packageDistance == 0) score = Math.max(score, 80);
-                else if (packageDistance <= 1 && wantedSound.length() >= 4) score = Math.max(score, 65);
+                int ld = editDistance(wantedSound, labelSound);
+                int pd = editDistance(wantedSound, packageSound);
+                if (ld == 0) score = Math.max(score, 110);
+                else if (ld <= 1 && wantedSound.length() >= 3) score = Math.max(score, 95);
+                else if (ld <= 2 && wantedSound.length() >= 4) score = Math.max(score, 70);
+                if (pd == 0) score = Math.max(score, 100);
+                else if (pd <= 1 && wantedSound.length() >= 3) score = Math.max(score, 85);
+                else if (pd <= 2 && wantedSound.length() >= 5) score = Math.max(score, 65);
             }
 
-            // Prefer the regular WhatsApp app when the user simply says "WhatsApp".
-            if (wanted.equals("whatsapp") && pkg.equals("com.whatsapp")) score += 10;
-            if (score > bestScore) { bestScore = score; best = info; }
+            // Avoid selecting a short/ambiguous match over a strong exact match.
+            if (score > bestScore) { bestScore = score; best = app; }
         }
 
-        if (best != null && bestScore >= 40) {
+        if (best != null && bestScore >= 60) {
             try {
-                // Ask Android for the package's real launcher entry point first.
-                Intent launch = getPackageManager().getLaunchIntentForPackage(best.activityInfo.packageName);
-                if (launch == null) {
-                    launch = new Intent(Intent.ACTION_MAIN);
-                    launch.addCategory(Intent.CATEGORY_LAUNCHER);
-                    launch.setClassName(best.activityInfo.packageName, best.activityInfo.name);
-                }
+                Intent launch = pm.getLaunchIntentForPackage(best.packageName);
+                if (launch == null) return false;
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(launch);
-                String label = best.loadLabel(getPackageManager()).toString();
+                String label = pm.getApplicationLabel(best).toString();
                 String msg = label + " open ho gaya, Boss.";
-                addMessage(msg,false); speak(msg);
+                addMessage(msg, false); speak(msg);
                 return true;
-            } catch (Exception e) {
-                return false;
-            }
+            } catch (Exception e) { return false; }
         }
         return false;
     }
