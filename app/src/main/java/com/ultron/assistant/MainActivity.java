@@ -3,6 +3,7 @@ package com.ultron.assistant;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.icu.text.Transliterator;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -167,6 +168,31 @@ public class MainActivity extends Activity {
         return s;
     }
 
+    // Convert Hindi speech text to a comparable Latin sound form.
+    private String phoneticKey(String value) {
+        String s = value == null ? "" : value.toLowerCase(Locale.ROOT).trim();
+        try {
+            s = Transliterator.getInstance("Devanagari-Latin; Latin-ASCII").transliterate(s);
+        } catch (Exception ignored) { }
+        s = s.replaceAll("[^a-z0-9]", "");
+        // Vowels are often inserted or dropped by Hindi speech recognition.
+        return s.replaceAll("[aeiou]", "");
+    }
+
+    private int editDistance(String a, String b) {
+        int[] prev = new int[b.length() + 1], cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] swap = prev; prev = cur; cur = swap;
+        }
+        return prev[b.length()];
+    }
+
     private boolean launchInstalledApp(String requestedName) {
         Intent query = new Intent(Intent.ACTION_MAIN);
         query.addCategory(Intent.CATEGORY_LAUNCHER);
@@ -188,6 +214,18 @@ public class MainActivity extends Activity {
             else if (normalizedLabel.startsWith(wanted) || wanted.startsWith(normalizedLabel)) score = 80;
             else if (normalizedLabel.contains(wanted) || wanted.contains(normalizedLabel)) score = 60;
             else if (normalizedPackage.contains(wanted)) score = 40;
+
+            // Fuzzy phonetic match handles Hindi ASR spellings such as "इसट गरम" for Instagram.
+            String wantedSound = phoneticKey(wanted);
+            String labelSound = phoneticKey(label);
+            String packageSound = phoneticKey(pkg.replace('.', ' '));
+            if (wantedSound.length() >= 4) {
+                int labelDistance = editDistance(wantedSound, labelSound);
+                int packageDistance = editDistance(wantedSound, packageSound);
+                if (labelDistance <= 1) score = Math.max(score, 75);
+                else if (labelDistance <= 2 && wantedSound.length() >= 5) score = Math.max(score, 55);
+                if (packageDistance <= 1) score = Math.max(score, 65);
+            }
 
             // Prefer the regular WhatsApp app when the user simply says "WhatsApp".
             if (wanted.equals("whatsapp") && pkg.equals("com.whatsapp")) score += 10;
