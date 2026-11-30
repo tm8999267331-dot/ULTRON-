@@ -186,6 +186,8 @@ public class MainActivity extends Activity {
             s = Transliterator.getInstance("Devanagari-Latin; Latin-ASCII").transliterate(s);
         } catch (Exception ignored) { }
         s = s.replaceAll("[^a-z0-9]", "");
+        // Hindi transliteration often writes the English F sound as "ph" (फ).
+        s = s.replace("ph", "f");
         // Vowels are often inserted or dropped by Hindi speech recognition.
         return s.replaceAll("[aeiou]", "");
     }
@@ -243,14 +245,12 @@ public class MainActivity extends Activity {
                 } else {
                     int labelDistance = editDistance(wantedSound, labelSound);
                     int packageDistance = editDistance(wantedSound, packageSound);
-                    int distance = Math.min(labelDistance, packageDistance);
-                    int maxLength = Math.max(wantedSound.length(),
-                            Math.min(labelSound.length(), packageSound.length()));
+                    boolean closeLabel = labelDistance == 1
+                            && Math.abs(wantedSound.length() - labelSound.length()) <= 1;
+                    boolean closePackage = packageDistance == 1
+                            && Math.abs(wantedSound.length() - packageSound.length()) <= 1;
                     // Allow only a tiny transcription variation for a full app name.
-                    if (wantedSound.length() >= 4 && distance == 1
-                            && Math.abs(wantedSound.length() - Math.min(labelSound.length(), packageSound.length())) <= 1) {
-                        score = 85;
-                    }
+                    if (wantedSound.length() >= 4 && (closeLabel || closePackage)) score = 85;
                 }
             }
 
