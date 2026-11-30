@@ -220,12 +220,17 @@ public class MainActivity extends Activity {
             String wantedSound = phoneticKey(wanted);
             String labelSound = phoneticKey(label);
             String packageSound = phoneticKey(pkg.replace('.', ' '));
-            if (wantedSound.length() >= 4) {
+            // Match the spoken name phonetically against every installed app label/package.
+            // This is language-agnostic: Hindi, English and common ASR spelling variations
+            // are transliterated to sound keys, so apps do not need one hard-coded alias each.
+            if (wantedSound.length() >= 2) {
                 int labelDistance = editDistance(wantedSound, labelSound);
                 int packageDistance = editDistance(wantedSound, packageSound);
-                if (labelDistance <= 1) score = Math.max(score, 75);
-                else if (labelDistance <= 2 && wantedSound.length() >= 5) score = Math.max(score, 55);
-                if (packageDistance <= 1) score = Math.max(score, 65);
+                if (labelDistance == 0) score = Math.max(score, 90);
+                else if (labelDistance <= 1 && wantedSound.length() >= 3) score = Math.max(score, 75);
+                else if (labelDistance <= 2 && wantedSound.length() >= 6) score = Math.max(score, 55);
+                if (packageDistance == 0) score = Math.max(score, 80);
+                else if (packageDistance <= 1 && wantedSound.length() >= 4) score = Math.max(score, 65);
             }
 
             // Prefer the regular WhatsApp app when the user simply says "WhatsApp".
