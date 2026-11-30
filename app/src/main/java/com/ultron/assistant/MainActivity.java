@@ -149,23 +149,33 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    // Normalize spoken Hindi, Hinglish and English commands into a simple app/action name.
     private String cleanCommand(String q) {
-        String s = q.toLowerCase(Locale.ROOT).trim();
-        String[] remove = {"please","open","launch","start","khol do","khol","kholo"," खोलो"," खोल"," खोल दे","chalu karo","chalu kar","app","application","please ","ओपन करो","ओपन","खोल दो","खोलो","खोल","करो"};
+        String s = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
+        s = s.replaceAll("[,!?।]+", " ");
+        String[] remove = {
+            "please", "जरा", "प्लीज", "कृपया", "मेरे लिए",
+            "खोलकर", "खोल दो", "खोलो", "खोलना", "खोलिए", "खोल", "ओपन करो", "ओपन",
+            "चालू कर दो", "चालू करो", "चालू कर", "चलाओ", "चलाइए", "शुरू करो",
+            "open", "launch", "start", "khol do", "kholo", "khol", "chalu karo", "chalu kar",
+            "app", "application", "को", "मेरा", "मेरी", "मेरे"
+        };
         for (String word : remove) s = s.replace(word, " ");
         s = s.replaceAll("[^\\p{L}\\p{N}]+", " ").trim().replaceAll("\\s+", " ");
-        // Hindi speech recognition may split or miss characters in WhatsApp.
-        String compactHindi = s.replace(" ", "");
-        if (compactHindi.contains("व्हाट्सएप") || compactHindi.contains("व्हाट्सऐप") || compactHindi.contains("वहटसएप") || compactHindi.contains("वाट्सएप") || compactHindi.contains("व्हाटसएप")) s = "whatsapp";
-        // YouTube is commonly transcribed in several short Hindi spellings.
-        else if (compactHindi.contains("यूट्यूब") || compactHindi.contains("युट्यूब") || compactHindi.contains("युटुब") || compactHindi.contains("यूटुब") || compactHindi.contains("यूटूब")) s = "youtube";
-        // Common Hindi speech-recognition spellings mapped to launcher labels.
-        else if (s.equals("व्हाट्सएप") || s.equals("व्हाट्स ऐप")) s = "whatsapp";
-        else if (s.equals("इंस्टाग्राम")) s = "instagram";
-        else if (s.equals("फेसबुक")) s = "facebook";
-        else if (s.equals("क्रोम")) s = "chrome";
-        else if (s.equals("गूगल मैप्स") || s.equals("मैप")) s = "maps";
-        else if (s.equals("टेलीग्राम")) s = "telegram";
+        String compact = s.replace(" ", "");
+
+        // Frequent Hindi speech-recognition variants for common app names.
+        if (hasAny(compact, "व्हाट्सएप", "व्हाट्सऐप", "वाट्सएप", "व्हाटसएप", "वहटसएप")) return "whatsapp";
+        if (hasAny(compact, "यूट्यूब", "युट्यूब", "युटुब", "यूटुब", "यूटूब")) return "youtube";
+        if (hasAny(compact, "इंस्टाग्राम", "इंस्टाग्रैम")) return "instagram";
+        if (hasAny(compact, "फेसबुक")) return "facebook";
+        if (hasAny(compact, "क्रोम", "गूगलक्रोम")) return "chrome";
+        if (hasAny(compact, "गूगलमैप्स", "गूगलमैप", "मैप", "नक्शा")) return "maps";
+        if (hasAny(compact, "टेलीग्राम")) return "telegram";
+        if (hasAny(compact, "जीमेल", "गूगलमेल")) return "gmail";
+        if (hasAny(compact, "फोन", "डायलर")) return "phone";
+        if (hasAny(compact, "कैमरा")) return "camera";
+        if (hasAny(compact, "सेटिंग", "सेटिंग्स")) return "settings";
         return s;
     }
 
@@ -250,59 +260,45 @@ public class MainActivity extends Activity {
     }
 
     // Universal offline app launcher: searches apps visible in the Android launcher.
+    // Offline phone commands in Hindi, Hinglish and English.
     private boolean handlePhoneCommand(String q) {
-        String s = q.toLowerCase(Locale.ROOT).trim();
+        String s = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
 
-        if (hasAny(s,"time kya hai","what time is it","current time","kitne baje")) {
-            String msg = "Abhi time " + new java.text.SimpleDateFormat("hh:mm a",Locale.getDefault()).format(new Date()) + " hai.";
-            addMessage(msg,false); speak(msg); return true;
+        if (hasAny(s, "समय क्या है", "अभी कितने बजे", "कितने बजे हैं", "टाइम क्या है",
+                "time kya hai", "what time is it", "current time", "kitne baje")) {
+            String msg = "अभी समय " + new java.text.SimpleDateFormat("hh:mm a", Locale.getDefault()).format(new Date()) + " है, Boss.";
+            addMessage(msg, false); speak(msg); return true;
         }
-        if (hasAny(s,"camera kholo","open camera","कैमरा खोल")) {
+
+        if (hasAny(s, "कैमरा खोल", "कैमरा ओपन", "camera kholo", "open camera")) {
             try { startActivity(new Intent(MediaStore.ACTION_IMAGE_CAPTURE)); }
-            catch (Exception e) { addMessage("Camera open nahi ho paya.",false); }
+            catch (Exception e) { addMessage("कैमरा नहीं खुल पाया, Boss.", false); }
             return true;
         }
-        if (hasAny(s,"settings kholo","open settings","setting kholo","सेटिंग खोल")) {
-            startActivity(new Intent(Settings.ACTION_SETTINGS)); return true;
+        if (hasAny(s, "सेटिंग खोल", "सेटिंग्स खोल", "सेटिंग ओपन", "settings kholo", "open settings")) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+            catch (Exception e) { addMessage("सेटिंग्स नहीं खुल पाईं, Boss.", false); }
+            return true;
         }
-        if (hasAny(s,"phone kholo","dialer kholo","open phone","open dialer")) {
-            startActivity(new Intent(Intent.ACTION_DIAL)); return true;
-        }
-        if (s.startsWith("call ") || s.startsWith("dial ") || s.startsWith("number ")) {
-            String number = q.replaceAll("[^0-9+]", "");
-            if (number.length() >= 8) {
-                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number)));
-                String msg = "Number dialer mein ready hai. Call karne se pehle check kar lena, Boss.";
-                addMessage(msg,false); speak(msg);
-            } else {
-                String msg = "Boss, number ke saath bolo. Main dialer khol dunga.";
-                addMessage(msg,false); speak(msg);
-            }
+        if (hasAny(s, "फोन खोल", "डायलर खोल", "कॉल करने", "phone kholo", "dialer kholo", "open phone", "open dialer")) {
+            try { startActivity(new Intent(Intent.ACTION_DIAL)); }
+            catch (Exception e) { addMessage("फोन डायलर नहीं खुल पाया, Boss.", false); }
             return true;
         }
 
-        // Do not interpret ordinary conversation as an app name.
-        // The app name may come BEFORE or AFTER the launch verb:
-        // "Chrome kholo", "क्रोम खोलो", "open Chrome", or "खोलो क्रोम".
-        // Detect the action word anywhere in the command, not only at its beginning.
         boolean launchRequest = hasAny(s,
-            "open", "launch", "start", "khol", "खोल", "ओपन", "chalu karo", "चालू करो");
+            "open", "launch", "start", "khol", "kholo", "खोल", "ओपन", "चालू कर", "चलाओ", "शुरू करो");
         if (!launchRequest) return false;
 
         String requested = cleanCommand(s);
         if (requested.isEmpty()) return false;
         if (launchInstalledApp(requested)) return true;
 
-        // Common alternate names for apps whose launcher label differs from spoken name.
-        if (requested.equals("maps") || requested.equals("google map")) {
-            if (launchInstalledApp("Google Maps")) return true;
-        }
-        if (requested.equals("browser")) {
-            if (launchInstalledApp("Chrome")) return true;
-        }
+        if (requested.equals("maps") && launchInstalledApp("Google Maps")) return true;
+        if (requested.equals("browser") && launchInstalledApp("Chrome")) return true;
 
-        String msg = requested + " naam ka app installed apps mein nahi mila, Boss.";
-        addMessage(msg,false); speak(msg);
+        String msg = requested + " नाम का ऐप फोन में नहीं मिला, Boss.";
+        addMessage(msg, false); speak(msg);
         return true;
     }
 
