@@ -575,6 +575,7 @@ public class MainActivity extends Activity {
 
         String key = prefs.getString("key","");
         String model = prefs.getString("model","gemini-3.8-flash");
+        if (model == null || model.trim().isEmpty() || model.startsWith("gpt-")) model = "gemini-3.8-flash";
         if (key.isEmpty()) {
             String msg = "Phone command samajh nahi aaya. App kholne ke liye bolo: YouTube kholo, WhatsApp kholo, Camera kholo, Settings kholo. AI chat ke liye AI SETTINGS mein API key chahiye.";
             addMessage(msg,false); speak(msg); return;
@@ -636,7 +637,9 @@ public class MainActivity extends Activity {
         EditText key = new EditText(this); key.setSingleLine(); key.setHint("Gemini API key");
         key.setInputType(129); key.setText(prefs.getString("key","")); box.addView(key);
         EditText model = new EditText(this); model.setSingleLine(); model.setHint("Gemini model");
-        model.setText(prefs.getString("model","gemini-3.8-flash")); box.addView(model);
+        String savedModel = prefs.getString("model","gemini-3.8-flash");
+        if (savedModel == null || savedModel.trim().isEmpty() || savedModel.startsWith("gpt-")) savedModel = "gemini-3.8-flash";
+        model.setText(savedModel); box.addView(model);
         new android.app.AlertDialog.Builder(this).setTitle("ULTRON GEMINI SETTINGS")
             .setMessage("Google Gemini API • Default: gemini-3.8-flash").setView(box)
             .setNegativeButton("CANCEL",null)
