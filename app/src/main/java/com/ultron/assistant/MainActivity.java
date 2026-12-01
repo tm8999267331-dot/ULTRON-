@@ -583,7 +583,7 @@ public class MainActivity extends Activity {
         }
         addMessage("Thinking...",false);
         worker.execute(() -> {
-            String answer;
+            String answer = "";
             try {
                 JSONObject body = new JSONObject();
                 JSONObject system = new JSONObject();
