@@ -617,7 +617,7 @@ public class MainActivity extends Activity {
                             || detail.contains("http 502") || detail.contains("http 503")
                             || detail.contains("http 504") || detail.contains("high demand")
                             || detail.contains("overloaded") || detail.contains("resource_exhausted")
-                            || detail.contains("temporarily unavailable");
+                            || detail.contains("temporarily unavailable") || detail.contains("timeout") || detail.contains("timed out");
                         boolean missingModel = detail.contains("http 404") || detail.contains("model not found");
                         if (!temporary && !missingModel) throw e;
                     }
@@ -649,8 +649,8 @@ public class MainActivity extends Activity {
                 + model + ":generateContent";
             con = (HttpURLConnection)new URL(apiUrl).openConnection();
             con.setRequestMethod("POST");
-            con.setConnectTimeout(10000);
-            con.setReadTimeout(20000);
+            con.setConnectTimeout(20000);
+            con.setReadTimeout(45000);
             con.setDoOutput(true);
             con.setRequestProperty("Content-Type","application/json");
             con.setRequestProperty("x-goog-api-key",key);
