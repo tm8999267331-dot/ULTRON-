@@ -37,6 +37,8 @@ public class MainActivity extends Activity {
     private static final int CALL_PERMISSION = 44;
     private String pendingContactQuery = "";
     private String pendingCallNumber = "";
+    private Button wakeButton;
+    private static final int WAKE_PERMISSION = 45;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -46,6 +48,8 @@ public class MainActivity extends Activity {
             if (status == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("hi", "IN"));
         });
         addMessage("ULTRON ready, Boss! Main apps khol sakta hoon aur basic phone commands samajh sakta hoon. AI chat ke liye abhi API key chahiye.", false);
+        updateWakeButton();
+        handleWakeIntent(getIntent());
     }
 
     private int dp(float v) { return (int)(v * getResources().getDisplayMetrics().density + 0.5f); }
@@ -108,6 +112,11 @@ public class MainActivity extends Activity {
         rp.setMargins(0,dp(3),0,dp(5)); reactorArea.addView(reactor,rp);
         TextView listenLabel = text("TAP THE CORE TO SPEAK",10);
         listenLabel.setTextColor(0xffd08080); reactorArea.addView(listenLabel);
+        wakeButton = styledButton("START HEY ULTRON", false);
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(-2, -2);
+        wp.setMargins(0, dp(8), 0, 0);
+        reactorArea.addView(wakeButton, wp);
+        wakeButton.setOnClickListener(v -> toggleWakeService());
         root.addView(reactorArea);
 
         ScrollView scroll = new ScrollView(this);
@@ -133,6 +142,65 @@ public class MainActivity extends Activity {
         cp.setMargins(0,dp(8),0,0); root.addView(composer,cp);
         setContentView(root);
         reactor.setOnClickListener(v -> listen());
+    }
+
+    private void updateWakeButton() {
+        if (wakeButton == null || prefs == null) return;
+        boolean active = prefs.getBoolean("wake_service_active", false);
+        wakeButton.setText(active ? "STOP HEY ULTRON" : "START HEY ULTRON");
+        wakeButton.setTextColor(active ? 0xffffffff : 0xffffb3b3);
+    }
+
+    private void toggleWakeService() {
+        if (prefs.getBoolean("wake_service_active", false)) {
+            stopService(new Intent(this, WakeWordService.class));
+            prefs.edit().putBoolean("wake_service_active", false).apply();
+            updateWakeButton();
+            String msg = "Wake word listening band kar di, Boss.";
+            addMessage(msg, false); speak(msg);
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, WAKE_PERMISSION);
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, WAKE_PERMISSION);
+            return;
+        }
+        Intent service = new Intent(this, WakeWordService.class);
+        service.setAction(WakeWordService.ACTION_START);
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+        else startService(service);
+        prefs.edit().putBoolean("wake_service_active", true).apply();
+        updateWakeButton();
+        String msg = "Hey ULTRON listening start ho gaya. Screen off karke test karna.";
+        addMessage(msg, false); speak(msg);
+    }
+
+    private void handleWakeIntent(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra("wake_notification", false)) return;
+        String command = intent.getStringExtra("wake_command");
+        if (command != null && !command.trim().isEmpty()) {
+            input.setText(command);
+            send();
+        } else {
+            listen();
+        }
+        intent.removeExtra("wake_notification");
+        intent.removeExtra("wake_command");
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleWakeIntent(intent);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        updateWakeButton();
     }
 
     private TextView addMessage(String s, boolean user) {
@@ -465,6 +533,17 @@ public class MainActivity extends Activity {
         if (grantResults.length == 0 || grantResults[0] != PackageManager.PERMISSION_GRANTED) {
             String msg = "Permission nahi mili, Boss. Settings mein permission allow karna.";
             addMessage(msg, false); speak(msg); return;
+        }
+        if (requestCode == WAKE_PERMISSION) {
+            if (permissions.length > 0 && permissions[0].equals(Manifest.permission.RECORD_AUDIO)
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                toggleWakeService();
+            } else {
+                updateWakeButton();
+                String msg = "Wake word ke liye microphone permission zaroori hai, Boss.";
+                addMessage(msg, false); speak(msg);
+            }
+            return;
         }
         if (requestCode == CONTACTS_PERMISSION) {
             searchContactNumbers(pendingContactQuery);
