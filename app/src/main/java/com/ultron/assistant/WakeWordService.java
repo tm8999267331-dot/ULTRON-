@@ -152,6 +152,10 @@ public class WakeWordService extends Service {
 
     private void recordAndDetect() {
         short[] pcm = new short[CHUNK_SAMPLES];
+        long diagnosticSamples = 0;
+        double diagnosticSquares = 0.0;
+        int diagnosticPeak = 0;
+        long lastDiagnosticMs = android.os.SystemClock.elapsedRealtime();
         while (running && !destroyed) {
             AudioRecord recorder = audioRecord;
             if (recorder == null) break;
@@ -166,6 +170,26 @@ public class WakeWordService extends Service {
                 return;
             }
             if (count == 0) continue;
+            for (int i = 0; i < count; i++) {
+                int magnitude = Math.abs((int) pcm[i]);
+                if (magnitude > diagnosticPeak) diagnosticPeak = magnitude;
+                diagnosticSquares += (double) pcm[i] * (double) pcm[i];
+            }
+            diagnosticSamples += count;
+            long nowMs = android.os.SystemClock.elapsedRealtime();
+            if (nowMs - lastDiagnosticMs >= 2000) {
+                final double rms = diagnosticSamples == 0 ? 0.0
+                    : Math.sqrt(diagnosticSquares / diagnosticSamples);
+                final int peak = diagnosticPeak;
+                final int rmsPcm = (int) Math.round(rms);
+                Log.i(TAG, "Mic diagnostic: rms=" + rmsPcm + " peak=" + peak
+                    + " samples=" + diagnosticSamples);
+                handler.post(() -> updateNotification("Mic active • RMS " + rmsPcm + " • peak " + peak));
+                diagnosticSamples = 0;
+                diagnosticSquares = 0.0;
+                diagnosticPeak = 0;
+                lastDiagnosticMs = nowMs;
+            }
             float[] samples = new float[count];
             for (int i = 0; i < count; i++) samples[i] = pcm[i] / 32768.0f;
             try {
