@@ -128,7 +128,7 @@ public class WakeWordService extends Service {
 
             keywordSpotter = new KeywordSpotter(getAssets(), config);
             // Use the keywords file configured above; do not re-parse its token lines as custom keywords.
-            keywordStream = keywordSpotter.createStream();
+            keywordStream = keywordSpotter.createStream("");
             int minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (minBuffer <= 0) throw new IllegalStateException("Microphone buffer unavailable: " + minBuffer);
