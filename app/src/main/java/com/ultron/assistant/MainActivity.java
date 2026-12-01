@@ -574,8 +574,8 @@ public class MainActivity extends Activity {
         if (handlePhoneCommand(q)) return;
 
         String key = prefs.getString("key","");
-        String model = prefs.getString("model","gemini-3.8-flash");
-        if (model == null || model.trim().isEmpty() || model.startsWith("gpt-")) model = "gemini-3.8-flash";
+        String model = prefs.getString("model","gemini-flash-latest");
+        if (model == null || model.trim().isEmpty() || model.startsWith("gpt-")) model = "gemini-flash-latest";
         final String selectedModel = model;
         if (key.isEmpty()) {
             String msg = "Phone command samajh nahi aaya. App kholne ke liye bolo: YouTube kholo, WhatsApp kholo, Camera kholo, Settings kholo. AI chat ke liye AI SETTINGS mein API key chahiye.";
@@ -595,42 +595,107 @@ public class MainActivity extends Activity {
                     .put("parts", new JSONArray().put(new JSONObject().put("text",q))));
                 body.put("contents", contents);
 
-                String apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/"
-                    + selectedModel + ":generateContent";
-                HttpURLConnection con = (HttpURLConnection)new URL(apiUrl).openConnection();
-                con.setRequestMethod("POST"); con.setConnectTimeout(20000); con.setReadTimeout(60000);
-                con.setDoOutput(true); con.setRequestProperty("Content-Type","application/json");
-                con.setRequestProperty("x-goog-api-key",key);
-                try (OutputStream os = con.getOutputStream()) {
-                    os.write(body.toString().getBytes(StandardCharsets.UTF_8));
-                }
-                int code = con.getResponseCode();
-                InputStream is = code < 400 ? con.getInputStream() : con.getErrorStream();
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buffer = new byte[4096]; int count;
-                while ((count=is.read(buffer))!=-1) out.write(buffer,0,count);
-                JSONObject res = new JSONObject(out.toString("UTF-8"));
-                if (code >= 400) {
-                    JSONObject err = res.optJSONObject("error");
-                    throw new Exception(err != null ? err.optString("message",res.toString()) : res.toString());
-                }
-                JSONArray candidates = res.getJSONArray("candidates");
-                JSONObject content = candidates.getJSONObject(0).getJSONObject("content");
-                JSONArray parts = content.getJSONArray("parts");
-                StringBuilder replyText = new StringBuilder();
-                for (int i=0; i<parts.length(); i++) {
-                    String partText = parts.getJSONObject(i).optString("text","");
-                    if (!partText.isEmpty()) {
-                        if (replyText.length()>0) replyText.append("\\n");
-                        replyText.append(partText);
+                // Try the user's selected model first, then Google's rolling Flash alias,
+                // then the known current Flash model. Retry temporary capacity errors.
+                LinkedHashSet<String> modelChoices = new LinkedHashSet<>();
+                modelChoices.add(selectedModel);
+                modelChoices.add("gemini-flash-latest");
+                modelChoices.add("gemini-3.8-flash");
+                Exception lastError = null;
+                boolean completed = false;
+                for (String candidateModel : modelChoices) {
+                    for (int attempt = 0; attempt < 2; attempt++) {
+                        try {
+                            answer = requestGemini(candidateModel, key, body);
+                            completed = true;
+                            break;
+                        } catch (Exception e) {
+                            lastError = e;
+                            String detail = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+                            boolean temporary = detail.contains("http 429") || detail.contains("http 500")
+                                || detail.contains("http 502") || detail.contains("http 503")
+                                || detail.contains("http 504") || detail.contains("high demand")
+                                || detail.contains("overloaded") || detail.contains("resource_exhausted")
+                                || detail.contains("temporarily unavailable");
+                            boolean missingModel = detail.contains("http 404") || detail.contains("model not found");
+                            if (!temporary && !missingModel) throw e;
+                            if (attempt == 0 && temporary) {
+                                try { Thread.sleep(1200); } catch (InterruptedException interrupted) {
+                                    Thread.currentThread().interrupt(); throw new Exception("Request cancelled");
+                                }
+                            }
+                        }
                     }
+                    if (completed) break;
                 }
-                answer = replyText.length()>0 ? replyText.toString() : "Gemini se text reply nahi mila, Boss.";
-                con.disconnect();
-            } catch (Exception e) { answer = "Connection/API error: " + e.getMessage(); }
+                if (!completed) {
+                    String detail = lastError == null ? "Unknown Gemini error" : lastError.getMessage();
+                    throw new Exception("Gemini busy/unavailable on backup models. " + detail);
+                }
+            } catch (Exception e) {
+                String detail = e.getMessage() == null ? "Unknown error" : e.getMessage();
+                if (detail.toLowerCase(Locale.ROOT).contains("high demand")
+                        || detail.toLowerCase(Locale.ROOT).contains("overloaded")
+                        || detail.toLowerCase(Locale.ROOT).contains("resource_exhausted")
+                        || detail.contains("HTTP 429") || detail.contains("HTTP 503")) {
+                    answer = "Gemini ke servers abhi busy hain, Boss. ULTRON ne retry aur backup models try kiye. Thodi der baad dobara try karein.";
+                } else {
+                    answer = "Connection/API error: " + detail;
+                }
+            }
             final String reply = answer;
             runOnUiThread(() -> { addMessage(reply,false); speak(reply); });
         });
+    }
+
+    private String requestGemini(String model, String key, JSONObject body) throws Exception {
+        HttpURLConnection con = null;
+        try {
+            String apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/"
+                + model + ":generateContent";
+            con = (HttpURLConnection)new URL(apiUrl).openConnection();
+            con.setRequestMethod("POST");
+            con.setConnectTimeout(20000);
+            con.setReadTimeout(60000);
+            con.setDoOutput(true);
+            con.setRequestProperty("Content-Type","application/json");
+            con.setRequestProperty("x-goog-api-key",key);
+            try (OutputStream os = con.getOutputStream()) {
+                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = con.getResponseCode();
+            InputStream is = code < 400 ? con.getInputStream() : con.getErrorStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = is.read(buffer)) != -1) out.write(buffer,0,count);
+            JSONObject res = new JSONObject(out.toString("UTF-8"));
+            if (code >= 400) {
+                JSONObject err = res.optJSONObject("error");
+                String message = err != null ? err.optString("message",res.toString()) : res.toString();
+                throw new Exception("HTTP " + code + ": " + message);
+            }
+            JSONArray candidates = res.optJSONArray("candidates");
+            if (candidates == null || candidates.length() == 0) {
+                throw new Exception("Gemini returned no answer: " + res.toString());
+            }
+            JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
+            JSONArray parts = content == null ? null : content.optJSONArray("parts");
+            StringBuilder replyText = new StringBuilder();
+            if (parts != null) {
+                for (int i = 0; i < parts.length(); i++) {
+                    String partText = parts.getJSONObject(i).optString("text","");
+                    if (!partText.isEmpty()) {
+                        if (replyText.length() > 0) replyText.append("\\n");
+                        replyText.append(partText);
+                    }
+                }
+            }
+            return replyText.length() > 0 ? replyText.toString()
+                : "Gemini se text reply nahi mila, Boss.";
+        } finally {
+            if (con != null) con.disconnect();
+        }
     }
 
     private void showSettings() {
@@ -638,11 +703,11 @@ public class MainActivity extends Activity {
         EditText key = new EditText(this); key.setSingleLine(); key.setHint("Gemini API key");
         key.setInputType(129); key.setText(prefs.getString("key","")); box.addView(key);
         EditText model = new EditText(this); model.setSingleLine(); model.setHint("Gemini model");
-        String savedModel = prefs.getString("model","gemini-3.8-flash");
-        if (savedModel == null || savedModel.trim().isEmpty() || savedModel.startsWith("gpt-")) savedModel = "gemini-3.8-flash";
+        String savedModel = prefs.getString("model","gemini-flash-latest");
+        if (savedModel == null || savedModel.trim().isEmpty() || savedModel.startsWith("gpt-")) savedModel = "gemini-flash-latest";
         model.setText(savedModel); box.addView(model);
         new android.app.AlertDialog.Builder(this).setTitle("ULTRON GEMINI SETTINGS")
-            .setMessage("Google Gemini API • Default: gemini-3.8-flash").setView(box)
+            .setMessage("Google Gemini API • Default: gemini-flash-latest • Automatic retry + backup model enabled").setView(box)
             .setNegativeButton("CANCEL",null)
             .setPositiveButton("SAVE",(d,w)->{
                 prefs.edit().putString("key",key.getText().toString().trim())
