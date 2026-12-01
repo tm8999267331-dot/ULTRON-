@@ -37,7 +37,7 @@ jobs:
           python -m pip install --disable-pip-version-check sherpa-onnx==1.13.8 sentencepiece pypinyin
           # The model's stock English lexicon does not contain ULTRON.
           if ! grep -q '^ULTRON ' "${MODEL_DIR}/en.phone"; then
-            printf 'ULTRON AH1 L T R AA1 N\n' >> "${MODEL_DIR}/en.phone"
+            printf 'ULTRON AH1 L T R AO1 N\n' >> "${MODEL_DIR}/en.phone"
           fi
           printf 'HEY ULTRON :2.0 #0.25 @HEY_ULTRON\n' > /tmp/ultron-keywords-raw.txt
           sherpa-onnx-cli text2token \
