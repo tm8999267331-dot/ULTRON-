@@ -343,11 +343,27 @@ public class MainActivity extends Activity {
         searchContactNumbers(name);
     }
 
+    private String normalizePhoneNumber(String number) {
+        if (number == null) return "";
+        String digits = number.replaceAll("[^0-9]", "");
+        // Treat country-code-prefixed and local versions of the same Indian number as identical.
+        if (digits.length() > 10 && digits.endsWith(digits.substring(digits.length() - 10))) {
+            digits = digits.substring(digits.length() - 10);
+        }
+        return digits;
+    }
+
     private void searchContactNumbers(String name) {
         ArrayList<String> labels = new ArrayList<>();
         ArrayList<String> numbers = new ArrayList<>();
         String wanted = name.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
         Cursor cursor = null;
+        ArrayList<String> exactLabels = new ArrayList<>();
+        ArrayList<String> exactNumbers = new ArrayList<>();
+        ArrayList<String> partialLabels = new ArrayList<>();
+        ArrayList<String> partialNumbers = new ArrayList<>();
+        HashSet<String> exactSeen = new HashSet<>();
+        HashSet<String> partialSeen = new HashSet<>();
         try {
             cursor = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
@@ -358,12 +374,20 @@ public class MainActivity extends Activity {
                     String contactName = cursor.getString(0);
                     String number = cursor.getString(1);
                     if (contactName == null || number == null || number.trim().isEmpty()) continue;
-                    String normalized = contactName.toLowerCase(Locale.ROOT)
+                    String normalizedName = contactName.toLowerCase(Locale.ROOT)
                         .replaceAll("[^\\p{L}\\p{N}]", "");
-                    if (normalized.equals(wanted) || normalized.contains(wanted) || wanted.contains(normalized)) {
-                        if (!numbers.contains(number)) {
-                            labels.add(contactName + "  •  " + number);
-                            numbers.add(number);
+                    String normalizedNumber = normalizePhoneNumber(number);
+                    if (normalizedNumber.isEmpty()) continue;
+                    String display = contactName + "  •  " + number;
+                    if (normalizedName.equals(wanted)) {
+                        if (exactSeen.add(normalizedNumber)) {
+                            exactLabels.add(display);
+                            exactNumbers.add(number);
+                        }
+                    } else if (normalizedName.contains(wanted) || wanted.contains(normalizedName)) {
+                        if (partialSeen.add(normalizedNumber)) {
+                            partialLabels.add(display);
+                            partialNumbers.add(number);
                         }
                     }
                 }
@@ -374,13 +398,19 @@ public class MainActivity extends Activity {
         } finally {
             if (cursor != null) cursor.close();
         }
+        // Exact full-name matches take priority over partial-name matches.
+        if (!exactNumbers.isEmpty()) {
+            labels.addAll(exactLabels);
+            numbers.addAll(exactNumbers);
+        } else {
+            labels.addAll(partialLabels);
+            numbers.addAll(partialNumbers);
+        }
         if (numbers.isEmpty()) {
             String msg = name + " naam ka contact nahi mila, Boss.";
             addMessage(msg, false); speak(msg); return;
         }
         if (numbers.size() == 1) {
-            // Exactly one matching number: place the call directly without asking
-            // which contact or showing an extra confirmation dialog.
             pendingCallNumber = numbers.get(0);
             if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, CALL_PERMISSION);
