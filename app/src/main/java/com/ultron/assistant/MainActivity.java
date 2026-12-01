@@ -360,8 +360,20 @@ public class MainActivity extends Activity {
         try {
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"hi-IN");
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"hi-IN");
+            // Let Android recognize both Hindi commands and English app names in one sentence.
+            // Language switching is supported by Android 14+ speech recognizers; older
+            // recognizers simply ignore these optional extras.
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                i.putExtra("android.speech.extra.ENABLE_LANGUAGE_SWITCH", "balanced");
+                ArrayList<String> langs = new ArrayList<>();
+                langs.add("hi-IN");
+                langs.add("en-IN");
+                i.putStringArrayListExtra("android.speech.extra.LANGUAGE_SWITCH_ALLOWED_LANGUAGES", langs);
+            } else {
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
+            }
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
             startActivityForResult(i,SPEECH);
         } catch (Exception e) { addMessage("Voice recognition is not available on this phone.",false); }
     }
@@ -370,7 +382,20 @@ public class MainActivity extends Activity {
         super.onActivityResult(r,c,d);
         if (r == SPEECH && c == RESULT_OK && d != null) {
             ArrayList<String> a = d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (a != null && !a.isEmpty()) { input.setText(a.get(0)); send(); }
+            if (a != null && !a.isEmpty()) {
+                // Prefer an alternate transcript that clearly contains a phone/app command.
+                String chosen = a.get(0);
+                for (String candidate : a) {
+                    String lower = candidate.toLowerCase(Locale.ROOT);
+                    if (hasAny(lower, "खोल", "ओपन", "चालू कर", "चलाओ", "शुरू करो",
+                            "open", "launch", "start", "khol", "kholo")) {
+                        chosen = candidate;
+                        break;
+                    }
+                }
+                input.setText(chosen);
+                send();
+            }
         }
     }
 
