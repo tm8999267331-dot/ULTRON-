@@ -160,6 +160,10 @@ public class MainActivity extends Activity {
             addMessage(msg, false); speak(msg);
             return;
         }
+        requestWakePermissionsAndStart();
+    }
+
+    private void requestWakePermissionsAndStart() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, WAKE_PERMISSION);
             return;
@@ -167,15 +171,27 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, WAKE_PERMISSION);
+            return;
         }
-        Intent service = new Intent(this, WakeWordService.class);
-        service.setAction(WakeWordService.ACTION_START);
-        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
-        else startService(service);
-        prefs.edit().putBoolean("wake_service_active", true).apply();
-        updateWakeButton();
-        String msg = "Hey ULTRON listening start ho gaya. Screen off karke test karna.";
-        addMessage(msg, false); speak(msg);
+        startWakeWordForegroundService();
+    }
+
+    private void startWakeWordForegroundService() {
+        try {
+            Intent service = new Intent(this, WakeWordService.class);
+            service.setAction(WakeWordService.ACTION_START);
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+            else startService(service);
+            prefs.edit().putBoolean("wake_service_active", true).apply();
+            updateWakeButton();
+            String msg = "Hey ULTRON listening start ho gaya. Notification check karo, Boss.";
+            addMessage(msg, false); speak(msg);
+        } catch (Exception e) {
+            prefs.edit().putBoolean("wake_service_active", false).apply();
+            updateWakeButton();
+            String msg = "Hands-free service start nahi hua: " + e.getMessage();
+            addMessage(msg, false); speak(msg);
+        }
     }
 
     private void handleWakeIntent(Intent intent) {
@@ -531,24 +547,19 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == WAKE_PERMISSION) {
             boolean audioAllowed = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
-            if (audioAllowed) {
-                if (prefs.getBoolean("wake_service_active", false)) {
-                    updateWakeButton();
-                } else {
-                    Intent service = new Intent(this, WakeWordService.class);
-                    service.setAction(WakeWordService.ACTION_START);
-                    if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
-                    else startService(service);
-                    prefs.edit().putBoolean("wake_service_active", true).apply();
-                    updateWakeButton();
-                    String msg = "Hey ULTRON listening start ho gaya, Boss.";
-                    addMessage(msg, false); speak(msg);
-                }
-            } else {
+            if (!audioAllowed) {
                 updateWakeButton();
                 String msg = "Wake word ke liye microphone permission zaroori hai, Boss.";
                 addMessage(msg, false); speak(msg);
+                return;
             }
+            if (android.os.Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, WAKE_PERMISSION);
+                return;
+            }
+            if (!prefs.getBoolean("wake_service_active", false)) startWakeWordForegroundService();
+            else updateWakeButton();
             return;
         }
         if (grantResults.length == 0 || grantResults[0] != PackageManager.PERMISSION_GRANTED) {
