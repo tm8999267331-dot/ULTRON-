@@ -379,7 +379,14 @@ public class MainActivity extends Activity {
             addMessage(msg, false); speak(msg); return;
         }
         if (numbers.size() == 1) {
-            confirmCall(labels.get(0), numbers.get(0));
+            // Exactly one matching number: place the call directly without asking
+            // which contact or showing an extra confirmation dialog.
+            pendingCallNumber = numbers.get(0);
+            if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, CALL_PERMISSION);
+            } else {
+                placeCall(pendingCallNumber);
+            }
             return;
         }
         new android.app.AlertDialog.Builder(this).setTitle("Kaun sa contact?")
