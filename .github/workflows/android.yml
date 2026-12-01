@@ -34,7 +34,7 @@ jobs:
           MODEL_DIR="sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20"
           wget -q --show-progress "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/${MODEL_DIR}.tar.bz2" -O /tmp/ultron-kws.tar.bz2
           tar -xjf /tmp/ultron-kws.tar.bz2
-          python -m pip install --disable-pip-version-check sherpa-onnx==1.13.8
+          python -m pip install --disable-pip-version-check sherpa-onnx==1.13.8 sentencepiece
           printf 'HEY ULTRA ON :2.0 #0.25 @HEY_ULTRON\n' > /tmp/ultron-keywords-raw.txt
           sherpa-onnx-cli text2token \
             --tokens "${MODEL_DIR}/tokens.txt" \
