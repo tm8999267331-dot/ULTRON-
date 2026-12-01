@@ -35,7 +35,11 @@ jobs:
           wget -q --show-progress "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/${MODEL_DIR}.tar.bz2" -O /tmp/ultron-kws.tar.bz2
           tar -xjf /tmp/ultron-kws.tar.bz2
           python -m pip install --disable-pip-version-check sherpa-onnx==1.13.8 sentencepiece pypinyin
-          printf 'HEY ULTRA ON :2.0 #0.25 @HEY_ULTRON\n' > /tmp/ultron-keywords-raw.txt
+          # The model's stock English lexicon does not contain ULTRON.
+          if ! grep -q '^ULTRON ' "${MODEL_DIR}/en.phone"; then
+            printf 'ULTRON AH1 L T R AA1 N\n' >> "${MODEL_DIR}/en.phone"
+          fi
+          printf 'HEY ULTRON :2.0 #0.25 @HEY_ULTRON\n' > /tmp/ultron-keywords-raw.txt
           sherpa-onnx-cli text2token \
             --tokens "${MODEL_DIR}/tokens.txt" \
             --tokens-type phone+ppinyin \
