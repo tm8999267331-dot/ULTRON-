@@ -182,7 +182,7 @@ public class WakeWordService extends Service {
                     spotter.decode(stream);
                     KeywordSpotterResult result = spotter.getResult(stream);
                     String detected = result.getKeyword();
-                    if (detected != null && detected.trim().equalsIgnoreCase("HEY_ULTRON")) {
+                    if (detected != null && !detected.trim().isEmpty()) {
                         spotter.reset(stream);
                         running = false;
                         handler.post(this::onWakeWordDetected);
