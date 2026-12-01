@@ -135,7 +135,7 @@ public class MainActivity extends Activity {
         reactor.setOnClickListener(v -> listen());
     }
 
-    private void addMessage(String s, boolean user) {
+    private TextView addMessage(String s, boolean user) {
         TextView v = text((user ? "YOU  /  " : "ULTRON  /  ") + s,14);
         v.setTextColor(user ? 0xffffdddd : 0xffe8f5ff);
         v.setBackground(shape(user ? 0xff3a1010 : 0xff1d0b0b,
@@ -144,6 +144,7 @@ public class MainActivity extends Activity {
                 user ? (int)(getResources().getDisplayMetrics().widthPixels * .84f) : -1,-2);
         p.gravity = user ? Gravity.RIGHT : Gravity.LEFT;
         p.setMargins(0,dp(5),0,dp(5)); messages.addView(v,p);
+        return v;
     }
 
     private void speak(String s) {
@@ -581,7 +582,7 @@ public class MainActivity extends Activity {
             String msg = "Phone command samajh nahi aaya. App kholne ke liye bolo: YouTube kholo, WhatsApp kholo, Camera kholo, Settings kholo. AI chat ke liye AI SETTINGS mein API key chahiye.";
             addMessage(msg,false); speak(msg); return;
         }
-        addMessage("Thinking...",false);
+        TextView thinkingView = addMessage("Thinking...",false);
         worker.execute(() -> {
             String answer = "";
             try {
@@ -599,34 +600,27 @@ public class MainActivity extends Activity {
                 // then the known current Flash model. Retry temporary capacity errors.
                 LinkedHashSet<String> modelChoices = new LinkedHashSet<>();
                 modelChoices.add(selectedModel);
-                modelChoices.add("gemini-flash-latest");
                 modelChoices.add("gemini-3.8-flash");
+                modelChoices.add("gemini-3.5-flash-lite");
                 Exception lastError = null;
                 boolean completed = false;
+                // Try each model once and immediately move to the next fallback.
                 for (String candidateModel : modelChoices) {
-                    for (int attempt = 0; attempt < 2; attempt++) {
-                        try {
-                            answer = requestGemini(candidateModel, key, body);
-                            completed = true;
-                            break;
-                        } catch (Exception e) {
-                            lastError = e;
-                            String detail = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
-                            boolean temporary = detail.contains("http 429") || detail.contains("http 500")
-                                || detail.contains("http 502") || detail.contains("http 503")
-                                || detail.contains("http 504") || detail.contains("high demand")
-                                || detail.contains("overloaded") || detail.contains("resource_exhausted")
-                                || detail.contains("temporarily unavailable");
-                            boolean missingModel = detail.contains("http 404") || detail.contains("model not found");
-                            if (!temporary && !missingModel) throw e;
-                            if (attempt == 0 && temporary) {
-                                try { Thread.sleep(1200); } catch (InterruptedException interrupted) {
-                                    Thread.currentThread().interrupt(); throw new Exception("Request cancelled");
-                                }
-                            }
-                        }
+                    try {
+                        answer = requestGemini(candidateModel, key, body);
+                        completed = true;
+                        break;
+                    } catch (Exception e) {
+                        lastError = e;
+                        String detail = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+                        boolean temporary = detail.contains("http 429") || detail.contains("http 500")
+                            || detail.contains("http 502") || detail.contains("http 503")
+                            || detail.contains("http 504") || detail.contains("high demand")
+                            || detail.contains("overloaded") || detail.contains("resource_exhausted")
+                            || detail.contains("temporarily unavailable");
+                        boolean missingModel = detail.contains("http 404") || detail.contains("model not found");
+                        if (!temporary && !missingModel) throw e;
                     }
-                    if (completed) break;
                 }
                 if (!completed) {
                     String detail = lastError == null ? "Unknown Gemini error" : lastError.getMessage();
@@ -644,7 +638,7 @@ public class MainActivity extends Activity {
                 }
             }
             final String reply = answer;
-            runOnUiThread(() -> { addMessage(reply,false); speak(reply); });
+            runOnUiThread(() -> { thinkingView.setText("ULTRON  /  " + reply); speak(reply); });
         });
     }
 
@@ -655,8 +649,8 @@ public class MainActivity extends Activity {
                 + model + ":generateContent";
             con = (HttpURLConnection)new URL(apiUrl).openConnection();
             con.setRequestMethod("POST");
-            con.setConnectTimeout(20000);
-            con.setReadTimeout(60000);
+            con.setConnectTimeout(10000);
+            con.setReadTimeout(20000);
             con.setDoOutput(true);
             con.setRequestProperty("Content-Type","application/json");
             con.setRequestProperty("x-goog-api-key",key);
