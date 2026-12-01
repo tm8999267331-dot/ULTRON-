@@ -239,6 +239,34 @@ public class MainActivity extends Activity {
             // app label only. Never match one short syllable against an unrelated app token.
             String labelSound = phoneticKey(label);
             String packageSound = phoneticKey(app.packageName.replace('.', ' '));
+
+            // Multi-word matching: every spoken word must match a DIFFERENT word
+            // in the installed app label. This handles Hindi transliteration such
+            // as "फ्री फायर" -> "free fire", including labels like "Garena Free Fire MAX".
+            if (score == 0) {
+                String[] wantedParts = wanted.split("\\s+");
+                String[] labelParts = label.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+");
+                boolean[] used = new boolean[labelParts.length];
+                int matched = 0;
+                int required = 0;
+                for (String part : wantedParts) {
+                    String sound = phoneticKey(part);
+                    if (sound.length() < 2) continue;
+                    required++;
+                    for (int k = 0; k < labelParts.length; k++) {
+                        if (used[k]) continue;
+                        String candidateSound = phoneticKey(labelParts[k]);
+                        if (candidateSound.length() >= 2
+                                && editDistance(sound, candidateSound) <= 1) {
+                            used[k] = true;
+                            matched++;
+                            break;
+                        }
+                    }
+                }
+                if (required >= 2 && matched == required) score = 130;
+            }
+
             if (score == 0 && !wantedSound.isEmpty()) {
                 if (labelSound.equals(wantedSound) || packageSound.equals(wantedSound)) {
                     score = 120;
