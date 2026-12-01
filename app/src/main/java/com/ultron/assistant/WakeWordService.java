@@ -26,6 +26,7 @@ public class WakeWordService extends Service {
     private SpeechRecognizer recognizer;
     private PowerManager.WakeLock wakeLock;
     private boolean listening = false;
+    private boolean destroyed = false;
     private boolean wakeDetectedInUtterance = false;
     private boolean waitingForCommand = false;
     private long lastWakeTime = 0L;
@@ -83,7 +84,7 @@ public class WakeWordService extends Service {
     }
 
     private void startRecognition() {
-        if (isDestroyed() || listening) return;
+        if (destroyed || listening) return;
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             updateNotification("Speech recognition unavailable on this phone");
             return;
@@ -168,11 +169,12 @@ public class WakeWordService extends Service {
     private void scheduleRestart(long delay) {
         handler.removeCallbacksAndMessages(null);
         handler.postDelayed(() -> {
-            if (!isDestroyed() && !listening) startRecognition();
+            if (!destroyed && !listening) startRecognition();
         }, delay);
     }
 
     @Override public void onDestroy() {
+        destroyed = true;
         handler.removeCallbacksAndMessages(null);
         if (recognizer != null) {
             try { recognizer.cancel(); recognizer.destroy(); } catch (Exception ignored) { }
