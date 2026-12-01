@@ -155,6 +155,10 @@ public class WakeWordService extends Service {
         long diagnosticSamples = 0;
         double diagnosticSquares = 0.0;
         int diagnosticPeak = 0;
+        long totalAudioSamples = 0;
+        long readyChecks = 0;
+        long decodeCalls = 0;
+        long emptyKeywordResults = 0;
         long lastDiagnosticMs = android.os.SystemClock.elapsedRealtime();
         while (running && !destroyed) {
             AudioRecord recorder = audioRecord;
@@ -176,15 +180,23 @@ public class WakeWordService extends Service {
                 diagnosticSquares += (double) pcm[i] * (double) pcm[i];
             }
             diagnosticSamples += count;
+            totalAudioSamples += count;
             long nowMs = android.os.SystemClock.elapsedRealtime();
-            if (nowMs - lastDiagnosticMs >= 2000) {
+            if (nowMs - lastDiagnosticMs >= 5000) {
                 final double rms = diagnosticSamples == 0 ? 0.0
                     : Math.sqrt(diagnosticSquares / diagnosticSamples);
                 final int peak = diagnosticPeak;
                 final int rmsPcm = (int) Math.round(rms);
-                Log.i(TAG, "Mic diagnostic: rms=" + rmsPcm + " peak=" + peak
-                    + " samples=" + diagnosticSamples);
-                handler.post(() -> updateNotification("Mic active • RMS " + rmsPcm + " • peak " + peak));
+                Log.i(TAG, "PIPELINE: audioSamples=" + totalAudioSamples
+                    + " readyChecks=" + readyChecks + " decodeCalls=" + decodeCalls
+                    + " emptyResults=" + emptyKeywordResults + " rms=" + rmsPcm + " peak=" + peak);
+                final long audioTotal = totalAudioSamples;
+                final long readyTotal = readyChecks;
+                final long decodeTotal = decodeCalls;
+                final long emptyTotal = emptyKeywordResults;
+                handler.post(() -> updateNotification("KWS diag • audio " + audioTotal
+                    + " • ready " + readyTotal + " • decode " + decodeTotal
+                    + " • empty " + emptyTotal + " • RMS " + rmsPcm));
                 diagnosticSamples = 0;
                 diagnosticSquares = 0.0;
                 diagnosticPeak = 0;
@@ -198,14 +210,20 @@ public class WakeWordService extends Service {
                 if (stream == null || spotter == null) break;
                 stream.acceptWaveform(samples, SAMPLE_RATE);
                 while (spotter.isReady(stream)) {
+                    readyChecks++;
                     spotter.decode(stream);
+                    decodeCalls++;
                     KeywordSpotterResult result = spotter.getResult(stream);
                     String detected = result.getKeyword();
                     if (detected != null && !detected.trim().isEmpty()) {
+                        Log.i(TAG, "WAKE DETECTED keyword=" + detected);
+                        updateNotification("Wake word detected: " + detected);
                         spotter.reset(stream);
                         running = false;
                         handler.post(this::onWakeWordDetected);
                         return;
+                    } else {
+                        emptyKeywordResults++;
                     }
                 }
             } catch (Throwable e) {
