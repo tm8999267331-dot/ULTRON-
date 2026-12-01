@@ -324,7 +324,7 @@ public class MainActivity extends Activity {
             "को फोन लगा दो", "को फोन लगाओ", "को फोन करो", "को कॉल", "को फोन",
             "कॉल लगा दो", "कॉल लगाओ", "कॉल लगाना", "कॉल करो", "कॉल लगा",
             "फोन लगा दो", "फोन लगाओ", "फोन करो", "फोन लगा", "call", "phone",
-            "lagao", "laga do", "laga", "karo", "kar do", "ko", "please"};
+            "lagao", "laga do", "laga", "karo", "kar do", "ko", "please", "isko", "ise", "kisko"};
         for (String word : remove) s = s.replace(word, " ");
         return s.replaceAll("[^\\p{L}\\p{N}]+", " ").trim().replaceAll("\\s+", " ");
     }
