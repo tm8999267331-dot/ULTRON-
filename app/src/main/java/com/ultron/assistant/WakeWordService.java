@@ -28,9 +28,6 @@ import com.k2fsa.sherpa.onnx.OnlineModelConfig;
 import com.k2fsa.sherpa.onnx.OnlineStream;
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -130,19 +127,8 @@ public class WakeWordService extends Service {
             config.setNumTrailingBlanks(1);
 
             keywordSpotter = new KeywordSpotter(getAssets(), config);
-            StringBuilder keywords = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                    getAssets().open("kws/keywords.txt"), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    line = line.trim();
-                    if (!line.isEmpty()) {
-                        if (keywords.length() > 0) keywords.append('/');
-                        keywords.append(line);
-                    }
-                }
-            }
-            keywordStream = keywordSpotter.createStream(keywords.toString());
+            // Use the keywords file configured above; do not re-parse its token lines as custom keywords.
+            keywordStream = keywordSpotter.createStream();
             int minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (minBuffer <= 0) throw new IllegalStateException("Microphone buffer unavailable: " + minBuffer);
@@ -170,7 +156,16 @@ public class WakeWordService extends Service {
             AudioRecord recorder = audioRecord;
             if (recorder == null) break;
             int count = recorder.read(pcm, 0, pcm.length);
-            if (count <= 0) continue;
+            if (count < 0) {
+                Log.e(TAG, "AudioRecord.read failed: " + count);
+                running = false;
+                handler.post(() -> {
+                    updateNotification("Microphone read failed (" + count + ")");
+                    cleanupAudioAndModel();
+                });
+                return;
+            }
+            if (count == 0) continue;
             float[] samples = new float[count];
             for (int i = 0; i < count; i++) samples[i] = pcm[i] / 32768.0f;
             try {
