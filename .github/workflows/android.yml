@@ -28,6 +28,28 @@ jobs:
           "$SDKMANAGER" "platform-tools"
           "$SDKMANAGER" "platforms;android-35"
           "$SDKMANAGER" "build-tools;35.0.0"
+      - name: Prepare offline Hey ULTRON keyword model
+        run: |
+          set -euo pipefail
+          MODEL_DIR="sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20"
+          wget -q --show-progress "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/${MODEL_DIR}.tar.bz2" -O /tmp/ultron-kws.tar.bz2
+          tar -xjf /tmp/ultron-kws.tar.bz2
+          python -m pip install --disable-pip-version-check sherpa-onnx==1.13.8
+          printf 'HEY ULTRA ON :2.0 #0.25 @HEY_ULTRON\n' > /tmp/ultron-keywords-raw.txt
+          sherpa-onnx-cli text2token \
+            --tokens "${MODEL_DIR}/tokens.txt" \
+            --tokens-type phone+ppinyin \
+            --lexicon "${MODEL_DIR}/en.phone" \
+            /tmp/ultron-keywords-raw.txt /tmp/ultron-keywords.txt
+          mkdir -p app/src/main/assets/kws
+          cp "${MODEL_DIR}/encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/kws/encoder.onnx
+          cp "${MODEL_DIR}/decoder-epoch-13-avg-2-chunk-16-left-64.onnx" app/src/main/assets/kws/decoder.onnx
+          cp "${MODEL_DIR}/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/kws/joiner.onnx
+          cp "${MODEL_DIR}/tokens.txt" app/src/main/assets/kws/tokens.txt
+          cp /tmp/ultron-keywords.txt app/src/main/assets/kws/keywords.txt
+          echo "Prepared offline keyword assets:"
+          ls -lh app/src/main/assets/kws
+          cat app/src/main/assets/kws/keywords.txt
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK
