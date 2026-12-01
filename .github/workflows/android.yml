@@ -35,9 +35,7 @@ jobs:
           wget -q --show-progress "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/${MODEL_DIR}.tar.bz2" -O /tmp/ultron-kws.tar.bz2
           tar -xjf /tmp/ultron-kws.tar.bz2
           python -m pip install --disable-pip-version-check sherpa-onnx==1.13.8 sentencepiece pypinyin
-          # Add a real pronunciation for the product name; it is not in the stock CMU lexicon.
-          printf '\nULTRON AH1 L T R AA0 N\n' >> "${MODEL_DIR}/en.phone"
-          printf 'HEY ULTRON :2.0 #0.25 @HEY_ULTRON\n' > /tmp/ultron-keywords-raw.txt
+          printf 'HEY ULTRA ON :2.0 #0.25 @HEY_ULTRON\n' > /tmp/ultron-keywords-raw.txt
           sherpa-onnx-cli text2token \
             --tokens "${MODEL_DIR}/tokens.txt" \
             --tokens-type phone+ppinyin \
