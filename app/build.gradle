@@ -16,5 +16,6 @@ android {
 }
 
 dependencies {
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.3.21'
     implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.8'
 }
