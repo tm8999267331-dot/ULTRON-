@@ -576,6 +576,7 @@ public class MainActivity extends Activity {
         String key = prefs.getString("key","");
         String model = prefs.getString("model","gemini-3.8-flash");
         if (model == null || model.trim().isEmpty() || model.startsWith("gpt-")) model = "gemini-3.8-flash";
+        final String selectedModel = model;
         if (key.isEmpty()) {
             String msg = "Phone command samajh nahi aaya. App kholne ke liye bolo: YouTube kholo, WhatsApp kholo, Camera kholo, Settings kholo. AI chat ke liye AI SETTINGS mein API key chahiye.";
             addMessage(msg,false); speak(msg); return;
@@ -595,7 +596,7 @@ public class MainActivity extends Activity {
                 body.put("contents", contents);
 
                 String apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/"
-                    + model + ":generateContent";
+                    + selectedModel + ":generateContent";
                 HttpURLConnection con = (HttpURLConnection)new URL(apiUrl).openConnection();
                 con.setRequestMethod("POST"); con.setConnectTimeout(20000); con.setReadTimeout(60000);
                 con.setDoOutput(true); con.setRequestProperty("Content-Type","application/json");
