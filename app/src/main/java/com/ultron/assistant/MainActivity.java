@@ -3,12 +3,14 @@ package com.ultron.assistant;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.database.Cursor;
 import android.icu.text.Transliterator;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
@@ -31,6 +33,10 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final int SPEECH = 42;
+    private static final int CONTACTS_PERMISSION = 43;
+    private static final int CALL_PERMISSION = 44;
+    private String pendingContactQuery = "";
+    private String pendingCallNumber = "";
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -310,6 +316,125 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    private String extractContactName(String command) {
+        String s = command == null ? "" : command.toLowerCase(Locale.ROOT).trim();
+        s = s.replaceAll("[,!?।]+", " ");
+        String[] remove = {"मुझे", "मुझको", "जरा", "प्लीज", "कृपया", "इसको", "इसे",
+            "को कॉल लगा दो", "को कॉल लगाओ", "को कॉल लगाना", "को कॉल करो",
+            "को फोन लगा दो", "को फोन लगाओ", "को फोन करो", "को कॉल", "को फोन",
+            "कॉल लगा दो", "कॉल लगाओ", "कॉल लगाना", "कॉल करो", "कॉल लगा",
+            "फोन लगा दो", "फोन लगाओ", "फोन करो", "फोन लगा", "call", "phone",
+            "lagao", "laga do", "laga", "karo", "kar do", "ko", "please"};
+        for (String word : remove) s = s.replace(word, " ");
+        return s.replaceAll("[^\\p{L}\\p{N}]+", " ").trim().replaceAll("\\s+", " ");
+    }
+
+    private void startContactCall(String spoken) {
+        String name = extractContactName(spoken);
+        if (name.isEmpty()) {
+            String msg = "Kis contact ko call karna hai, Boss? Naam bolo.";
+            addMessage(msg, false); speak(msg); return;
+        }
+        pendingContactQuery = name;
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, CONTACTS_PERMISSION);
+            return;
+        }
+        searchContactNumbers(name);
+    }
+
+    private void searchContactNumbers(String name) {
+        ArrayList<String> labels = new ArrayList<>();
+        ArrayList<String> numbers = new ArrayList<>();
+        String wanted = name.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER},
+                null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC");
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    String contactName = cursor.getString(0);
+                    String number = cursor.getString(1);
+                    if (contactName == null || number == null || number.trim().isEmpty()) continue;
+                    String normalized = contactName.toLowerCase(Locale.ROOT)
+                        .replaceAll("[^\\p{L}\\p{N}]", "");
+                    if (normalized.equals(wanted) || normalized.contains(wanted) || wanted.contains(normalized)) {
+                        if (!numbers.contains(number)) {
+                            labels.add(contactName + "  •  " + number);
+                            numbers.add(number);
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            String msg = "Contacts access nahi ho paya, Boss.";
+            addMessage(msg, false); speak(msg); return;
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        if (numbers.isEmpty()) {
+            String msg = name + " naam ka contact nahi mila, Boss.";
+            addMessage(msg, false); speak(msg); return;
+        }
+        if (numbers.size() == 1) {
+            confirmCall(labels.get(0), numbers.get(0));
+            return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Kaun sa contact?")
+            .setItems(labels.toArray(new String[0]), (dialog, which) ->
+                confirmCall(labels.get(which), numbers.get(which)))
+            .setNegativeButton("CANCEL", null).show();
+    }
+
+    private void confirmCall(String label, String number) {
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("ULTRON call confirmation")
+            .setMessage(label + "\\nKya main is contact ko call karun?")
+            .setNegativeButton("CANCEL", (d, w) -> {
+                String msg = "Theek hai Boss, call cancel kar diya.";
+                addMessage(msg, false); speak(msg);
+            })
+            .setPositiveButton("CALL", (d, w) -> {
+                pendingCallNumber = number;
+                if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, CALL_PERMISSION);
+                } else {
+                    placeCall(number);
+                }
+            }).show();
+    }
+
+    private void placeCall(String number) {
+        try {
+            Intent call = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number)));
+            startActivity(call);
+            String msg = "Calling " + number + ", Boss.";
+            addMessage(msg, false); speak(msg);
+        } catch (SecurityException e) {
+            String msg = "Call permission nahi mili, Boss.";
+            addMessage(msg, false); speak(msg);
+        } catch (Exception e) {
+            String msg = "Call nahi lag paya, Boss.";
+            addMessage(msg, false); speak(msg);
+        }
+        pendingCallNumber = "";
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (grantResults.length == 0 || grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+            String msg = "Permission nahi mili, Boss. Settings mein permission allow karna.";
+            addMessage(msg, false); speak(msg); return;
+        }
+        if (requestCode == CONTACTS_PERMISSION) {
+            searchContactNumbers(pendingContactQuery);
+        } else if (requestCode == CALL_PERMISSION && !pendingCallNumber.isEmpty()) {
+            placeCall(pendingCallNumber);
+        }
+    }
+
     // Universal offline app launcher: searches apps visible in the Android launcher.
     // Offline phone commands in Hindi, Hinglish and English.
     private boolean handlePhoneCommand(String q) {
@@ -334,6 +459,12 @@ public class MainActivity extends Activity {
         if (hasAny(s, "फोन खोल", "डायलर खोल", "कॉल करने", "phone kholo", "dialer kholo", "open phone", "open dialer")) {
             try { startActivity(new Intent(Intent.ACTION_DIAL)); }
             catch (Exception e) { addMessage("फोन डायलर नहीं खुल पाया, Boss.", false); }
+            return true;
+        }
+
+        if (hasAny(s, "कॉल", "call", "फोन लगा", "फोन लगाओ", "फोन करो",
+                "call lagao", "call karo", "phone lagao", "phone karo")) {
+            startContactCall(s);
             return true;
         }
 
