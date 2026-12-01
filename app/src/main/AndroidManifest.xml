@@ -15,6 +15,7 @@
     <application
         android:allowBackup="false"
         android:label="ULTRON"
+        android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true">
