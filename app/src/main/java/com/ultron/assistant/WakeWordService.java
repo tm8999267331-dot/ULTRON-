@@ -7,6 +7,9 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -15,34 +18,52 @@ import android.os.PowerManager;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.util.Log;
+
+import com.k2fsa.sherpa.onnx.FeatureConfig;
+import com.k2fsa.sherpa.onnx.KeywordSpotter;
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig;
+import com.k2fsa.sherpa.onnx.KeywordSpotterResult;
+import com.k2fsa.sherpa.onnx.OnlineModelConfig;
+import com.k2fsa.sherpa.onnx.OnlineStream;
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Locale;
 
 public class WakeWordService extends Service {
     public static final String ACTION_START = "com.ultron.assistant.WAKE_START";
+    private static final String TAG = "ULTRON-Wake";
     private static final String CHANNEL_ID = "ultron_wake_channel";
     private static final int FOREGROUND_ID = 7101;
+    private static final int SAMPLE_RATE = 16000;
+    private static final int CHUNK_SAMPLES = 1600;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private SpeechRecognizer recognizer;
+    private volatile boolean running = false;
+    private volatile boolean destroyed = false;
+    private Thread audioThread;
+    private AudioRecord audioRecord;
+    private KeywordSpotter keywordSpotter;
+    private OnlineStream keywordStream;
+    private SpeechRecognizer commandRecognizer;
     private PowerManager.WakeLock wakeLock;
-    private boolean listening = false;
-    private boolean destroyed = false;
-    private boolean wakeDetectedInUtterance = false;
-    private boolean waitingForCommand = false;
-    private long lastWakeTime = 0L;
 
     @Override public void onCreate() {
         super.onCreate();
         createChannel();
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         if (pm != null) {
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ULTRON:WakeWord");
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ULTRON:OfflineWakeWord");
             wakeLock.acquire();
         }
-        startForeground(FOREGROUND_ID, buildNotification("Listening for Hey ULTRON"));
-        SharedPreferences prefs = getSharedPreferences("ultron", MODE_PRIVATE);
-        prefs.edit().putBoolean("wake_service_active", true).apply();
-        startRecognition();
+        startForeground(FOREGROUND_ID, buildNotification("Offline wake-word engine starting"));
+        getSharedPreferences("ultron", MODE_PRIVATE).edit()
+            .putBoolean("wake_service_active", true).apply();
+        startOfflineWakeWord();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -52,8 +73,8 @@ public class WakeWordService extends Service {
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID, "ULTRON Wake Word", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Ongoing microphone listening status for Hey ULTRON");
+                CHANNEL_ID, "ULTRON Voice Assistant", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("ULTRON hands-free voice assistant is active");
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) manager.createNotificationChannel(channel);
         }
@@ -70,7 +91,7 @@ public class WakeWordService extends Service {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
         return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("ULTRON active")
+            .setContentTitle("ULTRON hands-free active")
             .setContentText(text)
             .setContentIntent(pending)
             .setOngoing(true)
@@ -83,103 +104,220 @@ public class WakeWordService extends Service {
         if (manager != null) manager.notify(FOREGROUND_ID, buildNotification(text));
     }
 
-    private void startRecognition() {
-        if (destroyed || listening) return;
+    private void startOfflineWakeWord() {
+        if (destroyed || running) return;
+        try {
+            updateNotification("Loading offline Hey ULTRON model");
+            OnlineTransducerModelConfig transducer = new OnlineTransducerModelConfig();
+            transducer.setEncoder("kws/encoder.onnx");
+            transducer.setDecoder("kws/decoder.onnx");
+            transducer.setJoiner("kws/joiner.onnx");
+
+            OnlineModelConfig model = new OnlineModelConfig();
+            model.setTransducer(transducer);
+            model.setTokens("kws/tokens.txt");
+            model.setNumThreads(1);
+            model.setProvider("cpu");
+            model.setModelType("zipformer2");
+
+            KeywordSpotterConfig config = new KeywordSpotterConfig();
+            config.setFeatConfig(new FeatureConfig(SAMPLE_RATE, 80, 0f));
+            config.setModelConfig(model);
+            config.setMaxActivePaths(4);
+            config.setKeywordsFile("kws/keywords.txt");
+            config.setKeywordsScore(2.0f);
+            config.setKeywordsThreshold(0.25f);
+            config.setNumTrailingBlanks(1);
+
+            keywordSpotter = new KeywordSpotter(getAssets(), config);
+            StringBuilder keywords = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    getAssets().open("kws/keywords.txt"), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    line = line.trim();
+                    if (!line.isEmpty()) {
+                        if (keywords.length() > 0) keywords.append('/');
+                        keywords.append(line);
+                    }
+                }
+            }
+            keywordStream = keywordSpotter.createStream(keywords.toString());
+            int minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            if (minBuffer <= 0) throw new IllegalStateException("Microphone buffer unavailable: " + minBuffer);
+            audioRecord = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                Math.max(minBuffer * 2, CHUNK_SAMPLES * 4));
+            if (audioRecord.getState() != AudioRecord.STATE_INITIALIZED) {
+                throw new IllegalStateException("Microphone could not start");
+            }
+            audioRecord.startRecording();
+            running = true;
+            updateNotification("Listening offline for Hey ULTRON");
+            audioThread = new Thread(this::recordAndDetect, "ULTRON-Offline-KWS");
+            audioThread.start();
+        } catch (Throwable e) {
+            Log.e(TAG, "Offline wake-word initialisation failed", e);
+            updateNotification("Wake-word setup failed: " + e.getMessage());
+            cleanupAudioAndModel();
+        }
+    }
+
+    private void recordAndDetect() {
+        short[] pcm = new short[CHUNK_SAMPLES];
+        while (running && !destroyed) {
+            AudioRecord recorder = audioRecord;
+            if (recorder == null) break;
+            int count = recorder.read(pcm, 0, pcm.length);
+            if (count <= 0) continue;
+            float[] samples = new float[count];
+            for (int i = 0; i < count; i++) samples[i] = pcm[i] / 32768.0f;
+            try {
+                OnlineStream stream = keywordStream;
+                KeywordSpotter spotter = keywordSpotter;
+                if (stream == null || spotter == null) break;
+                stream.acceptWaveform(samples, SAMPLE_RATE);
+                while (spotter.isReady(stream)) {
+                    spotter.decode(stream);
+                    KeywordSpotterResult result = spotter.getResult(stream);
+                    String detected = result.getKeyword();
+                    if (detected != null && detected.trim().equalsIgnoreCase("HEY_ULTRON")) {
+                        spotter.reset(stream);
+                        running = false;
+                        handler.post(this::onWakeWordDetected);
+                        return;
+                    }
+                }
+            } catch (Throwable e) {
+                Log.e(TAG, "Keyword detection failed", e);
+                running = false;
+                handler.post(() -> {
+                    updateNotification("Offline wake-word engine stopped");
+                    cleanupAudioAndModel();
+                });
+                return;
+            }
+        }
+    }
+
+    private void onWakeWordDetected() {
+        if (destroyed) return;
+        updateNotification("Hey ULTRON detected • Listening for your command");
+        cleanupAudioAndModel();
+        handler.postDelayed(this::startCommandRecognition, 350);
+    }
+
+    private void startCommandRecognition() {
+        if (destroyed) return;
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            updateNotification("Speech recognition unavailable on this phone");
+            updateNotification("Wake word heard, but speech recognition is unavailable");
+            restartWakeWordLater(2500);
             return;
         }
         try {
-            if (recognizer == null) {
-                recognizer = SpeechRecognizer.createSpeechRecognizer(this);
-                recognizer.setRecognitionListener(new RecognitionListener() {
-                    @Override public void onReadyForSpeech(android.os.Bundle params) { listening = true; }
-                    @Override public void onBeginningOfSpeech() { }
-                    @Override public void onRmsChanged(float rmsdB) { }
-                    @Override public void onBufferReceived(byte[] buffer) { }
-                    @Override public void onEndOfSpeech() { listening = false; }
-                    @Override public void onError(int error) {
-                        listening = false;
-                        scheduleRestart(1200);
+            commandRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            commandRecognizer.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(android.os.Bundle params) {
+                    updateNotification("I'm listening, Boss • Say your command");
+                }
+                @Override public void onBeginningOfSpeech() { }
+                @Override public void onRmsChanged(float rmsdB) { }
+                @Override public void onBufferReceived(byte[] buffer) { }
+                @Override public void onEndOfSpeech() {
+                    updateNotification("Processing your command");
+                }
+                @Override public void onError(int error) {
+                    Log.w(TAG, "Command speech error: " + error);
+                    releaseCommandRecognizer();
+                    restartWakeWordLater(1800);
+                }
+                @Override public void onResults(android.os.Bundle results) {
+                    ArrayList<String> matches = results == null ? null
+                        : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    String command = matches == null || matches.isEmpty() ? "" : matches.get(0).trim();
+                    releaseCommandRecognizer();
+                    if (!command.isEmpty()) {
+                        getSharedPreferences("ultron", MODE_PRIVATE).edit()
+                            .putString("wake_command", command).apply();
+                        updateNotification("Command received • Opening ULTRON");
+                        openForCommand(command);
+                    } else {
+                        restartWakeWordLater(1500);
                     }
-                    @Override public void onResults(android.os.Bundle results) {
-                        listening = false;
-                        ArrayList<String> matches = results == null ? null
-                            : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                        String spoken = matches == null || matches.isEmpty() ? "" : matches.get(0);
-                        processRecognizedText(spoken);
-                        scheduleRestart(500);
-                    }
-                    @Override public void onPartialResults(android.os.Bundle partialResults) {
-                        ArrayList<String> matches = partialResults == null ? null
-                            : partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                        if (!wakeDetectedInUtterance && matches != null && !matches.isEmpty()
-                                && isWakePhrase(matches.get(0))) {
-                            wakeDetectedInUtterance = true;
-                        }
-                    }
-                    @Override public void onEvent(int eventType, android.os.Bundle params) { }
-                });
-            }
+                }
+                @Override public void onPartialResults(android.os.Bundle partialResults) { }
+                @Override public void onEvent(int eventType, android.os.Bundle params) { }
+            });
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN");
-            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-            wakeDetectedInUtterance = false;
-            listening = true;
-            recognizer.startListening(intent);
-        } catch (Exception e) {
-            listening = false;
-            scheduleRestart(2000);
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+            commandRecognizer.startListening(intent);
+        } catch (Throwable e) {
+            Log.e(TAG, "Could not start command recognition", e);
+            releaseCommandRecognizer();
+            restartWakeWordLater(2000);
         }
     }
 
-    private boolean isWakePhrase(String text) {
-        if (text == null) return false;
-        String s = text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
-        return s.contains("heyultron") || s.contains("heyultra") || s.contains("heyaltar")
-            || s.contains("हेअल्ट्रॉन") || s.contains("हेअल्ट्रोन")
-            || s.equals("ultron") || s.equals("अल्ट्रॉन") || s.equals("अल्ट्रोन");
+    private void openForCommand(String command) {
+        Intent open = new Intent(this, MainActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        open.putExtra("wake_notification", true);
+        open.putExtra("wake_command", command);
+        try {
+            startActivity(open);
+        } catch (Throwable e) {
+            Log.w(TAG, "Android blocked background activity launch; command remains in notification", e);
+            updateNotification("Command heard: " + command + " • Tap to continue");
+        }
+        restartWakeWordLater(4500);
     }
 
-    private void processRecognizedText(String spoken) {
-        String text = spoken == null ? "" : spoken.trim();
-        if (waitingForCommand) {
-            if (!text.isEmpty() && !isWakePhrase(text)) {
-                getSharedPreferences("ultron", MODE_PRIVATE).edit()
-                    .putString("wake_command", text).apply();
-                updateNotification("Command heard: " + text + " • Tap to open ULTRON");
-                waitingForCommand = false;
-            }
-            return;
-        }
-        if (wakeDetectedInUtterance || isWakePhrase(text)) {
-            long now = System.currentTimeMillis();
-            if (now - lastWakeTime > 5000) {
-                lastWakeTime = now;
-                waitingForCommand = true;
-                getSharedPreferences("ultron", MODE_PRIVATE).edit().putString("wake_command", "").apply();
-                updateNotification("Hey ULTRON heard • Say your command");
-            }
-        }
-    }
-
-    private void scheduleRestart(long delay) {
-        handler.removeCallbacksAndMessages(null);
+    private void restartWakeWordLater(long delay) {
         handler.postDelayed(() -> {
-            if (!destroyed && !listening) startRecognition();
+            if (!destroyed && !running) startOfflineWakeWord();
         }, delay);
+    }
+
+    private void releaseCommandRecognizer() {
+        SpeechRecognizer recognizer = commandRecognizer;
+        commandRecognizer = null;
+        if (recognizer != null) {
+            try { recognizer.cancel(); } catch (Exception ignored) { }
+            try { recognizer.destroy(); } catch (Exception ignored) { }
+        }
+    }
+
+    private void cleanupAudioAndModel() {
+        running = false;
+        AudioRecord recorder = audioRecord;
+        audioRecord = null;
+        if (recorder != null) {
+            try { recorder.stop(); } catch (Exception ignored) { }
+            try { recorder.release(); } catch (Exception ignored) { }
+        }
+        OnlineStream stream = keywordStream;
+        keywordStream = null;
+        if (stream != null) {
+            try { stream.release(); } catch (Exception ignored) { }
+        }
+        KeywordSpotter spotter = keywordSpotter;
+        keywordSpotter = null;
+        if (spotter != null) {
+            try { spotter.release(); } catch (Exception ignored) { }
+        }
     }
 
     @Override public void onDestroy() {
         destroyed = true;
         handler.removeCallbacksAndMessages(null);
-        if (recognizer != null) {
-            try { recognizer.cancel(); recognizer.destroy(); } catch (Exception ignored) { }
-            recognizer = null;
-        }
+        running = false;
+        releaseCommandRecognizer();
+        cleanupAudioAndModel();
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         getSharedPreferences("ultron", MODE_PRIVATE).edit()
             .putBoolean("wake_service_active", false).apply();
