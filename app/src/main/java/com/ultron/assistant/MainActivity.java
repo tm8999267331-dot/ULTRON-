@@ -573,9 +573,8 @@ public class MainActivity extends Activity {
         input.setText(""); addMessage(q,true);
         if (handlePhoneCommand(q)) return;
 
-        String endpoint = prefs.getString("endpoint","https://api.openai.com/v1/chat/completions");
         String key = prefs.getString("key","");
-        String model = prefs.getString("model","gpt-4o-mini");
+        String model = prefs.getString("model","gemini-3.8-flash");
         if (key.isEmpty()) {
             String msg = "Phone command samajh nahi aaya. App kholne ke liye bolo: YouTube kholo, WhatsApp kholo, Camera kholo, Settings kholo. AI chat ke liye AI SETTINGS mein API key chahiye.";
             addMessage(msg,false); speak(msg); return;
@@ -584,22 +583,47 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             String answer;
             try {
-                JSONObject body = new JSONObject(); body.put("model",model);
-                JSONArray arr = new JSONArray();
-                arr.put(new JSONObject().put("role","system").put("content","You are ULTRON, a helpful Hindi and English voice assistant. Be concise and respectful."));
-                arr.put(new JSONObject().put("role","user").put("content",q)); body.put("messages",arr);
-                HttpURLConnection con = (HttpURLConnection)new URL(endpoint).openConnection();
+                JSONObject body = new JSONObject();
+                JSONObject system = new JSONObject();
+                system.put("parts", new JSONArray().put(new JSONObject().put("text",
+                    "You are ULTRON, a helpful Hindi and English voice assistant. Be concise and respectful.")));
+                body.put("systemInstruction", system);
+                JSONArray contents = new JSONArray();
+                contents.put(new JSONObject().put("role","user")
+                    .put("parts", new JSONArray().put(new JSONObject().put("text",q))));
+                body.put("contents", contents);
+
+                String apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/"
+                    + model + ":generateContent";
+                HttpURLConnection con = (HttpURLConnection)new URL(apiUrl).openConnection();
                 con.setRequestMethod("POST"); con.setConnectTimeout(20000); con.setReadTimeout(60000);
                 con.setDoOutput(true); con.setRequestProperty("Content-Type","application/json");
-                con.setRequestProperty("Authorization","Bearer "+key);
-                try (OutputStream os = con.getOutputStream()) { os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
+                con.setRequestProperty("x-goog-api-key",key);
+                try (OutputStream os = con.getOutputStream()) {
+                    os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
                 int code = con.getResponseCode();
                 InputStream is = code < 400 ? con.getInputStream() : con.getErrorStream();
-                ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buffer = new byte[4096]; int count;
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[4096]; int count;
                 while ((count=is.read(buffer))!=-1) out.write(buffer,0,count);
                 JSONObject res = new JSONObject(out.toString("UTF-8"));
-                if (code >= 400) throw new Exception(res.optString("error",res.toString()));
-                answer = res.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+                if (code >= 400) {
+                    JSONObject err = res.optJSONObject("error");
+                    throw new Exception(err != null ? err.optString("message",res.toString()) : res.toString());
+                }
+                JSONArray candidates = res.getJSONArray("candidates");
+                JSONObject content = candidates.getJSONObject(0).getJSONObject("content");
+                JSONArray parts = content.getJSONArray("parts");
+                StringBuilder replyText = new StringBuilder();
+                for (int i=0; i<parts.length(); i++) {
+                    String partText = parts.getJSONObject(i).optString("text","");
+                    if (!partText.isEmpty()) {
+                        if (replyText.length()>0) replyText.append("\\n");
+                        replyText.append(partText);
+                    }
+                }
+                answer = replyText.length()>0 ? replyText.toString() : "Gemini se text reply nahi mila, Boss.";
                 con.disconnect();
             } catch (Exception e) { answer = "Connection/API error: " + e.getMessage(); }
             final String reply = answer;
@@ -609,18 +633,15 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         LinearLayout box = new LinearLayout(this); box.setOrientation(1); box.setPadding(20,10,20,10);
-        EditText ep = new EditText(this); ep.setSingleLine(); ep.setHint("API endpoint URL");
-        ep.setText(prefs.getString("endpoint","https://api.openai.com/v1/chat/completions")); box.addView(ep);
-        EditText key = new EditText(this); key.setSingleLine(); key.setHint("API key (required for online AI)");
+        EditText key = new EditText(this); key.setSingleLine(); key.setHint("Gemini API key");
         key.setInputType(129); key.setText(prefs.getString("key","")); box.addView(key);
-        EditText model = new EditText(this); model.setSingleLine(); model.setHint("Model name");
-        model.setText(prefs.getString("model","gpt-4o-mini")); box.addView(model);
-        new android.app.AlertDialog.Builder(this).setTitle("ULTRON AI SETTINGS")
-            .setMessage("Compatible chat-completions API details").setView(box)
+        EditText model = new EditText(this); model.setSingleLine(); model.setHint("Gemini model");
+        model.setText(prefs.getString("model","gemini-3.8-flash")); box.addView(model);
+        new android.app.AlertDialog.Builder(this).setTitle("ULTRON GEMINI SETTINGS")
+            .setMessage("Google Gemini API • Default: gemini-3.8-flash").setView(box)
             .setNegativeButton("CANCEL",null)
             .setPositiveButton("SAVE",(d,w)->{
-                prefs.edit().putString("endpoint",ep.getText().toString().trim())
-                    .putString("key",key.getText().toString().trim())
+                prefs.edit().putString("key",key.getText().toString().trim())
                     .putString("model",model.getText().toString().trim()).apply();
                 Toast.makeText(this,"Settings saved",Toast.LENGTH_SHORT).show();
             }).show();
