@@ -478,8 +478,12 @@ public class MainActivity extends Activity {
     private boolean handlePhoneCommand(String q) {
         String s = q == null ? "" : q.toLowerCase(Locale.ROOT).trim();
 
-        if (hasAny(s, "समय क्या है", "अभी कितने बजे", "कितने बजे हैं", "टाइम क्या है",
-                "time kya hai", "what time is it", "current time", "kitne baje")) {
+        if (hasAny(s, "समय क्या है", "समय बताओ", "अभी कितने बजे", "कितने बजे हैं",
+                "टाइम क्या है", "टाइम क्या हुआ", "अभी टाइम", "टाइम बताओ",
+                "time kya hai", "time kya hua", "abhi time kya", "kya time hua",
+                "kitna time hua", "time batao", "samay batao",
+                "what time is it", "what's the time", "what is the time",
+                "tell me the time", "current time", "time now", "kitne baje")) {
             String msg = "अभी समय " + new java.text.SimpleDateFormat("hh:mm a", Locale.getDefault()).format(new Date()) + " है, Boss.";
             addMessage(msg, false); speak(msg); return true;
         }
